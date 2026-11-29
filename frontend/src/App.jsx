@@ -62,11 +62,12 @@ const formatDate = (value) =>
     : 'Sin membresía';
 
 function addDaysToDate(dateString, days) {
-  if (!dateString || !days) return '';
+  const duration = Number(days);
+  if (!dateString || !Number.isInteger(duration) || duration < 0) return '';
   const [y, m, d] = dateString.split('-').map(Number);
   if (isNaN(y) || isNaN(m) || isNaN(d)) return '';
   const date = new Date(Date.UTC(y, m - 1, d));
-  date.setUTCDate(date.getUTCDate() + (Number(days) - 1));
+  date.setUTCDate(date.getUTCDate() + Math.max(duration - 1, 0));
   return date.toISOString().split('T')[0];
 }
 
@@ -1099,7 +1100,7 @@ function EditMemberDialog({ member, onClose, onSuccess }) {
       <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title">
         <div className="dialog-heading">
           <div>
-            <span className="eyebrow">MODO ADMINISTRADOR</span>
+            <span className="eyebrow">ACTUALIZACIÓN DE DATOS</span>
             <h2 id="edit-title">Editar miembro</h2>
           </div>
           <button className="icon-button" type="button" onClick={onClose} aria-label="Cerrar">
@@ -3709,16 +3710,18 @@ export default function App() {
                               >
                                 <Receipt size={12} /> Historial
                               </button>
+                              {!member.archivado && (
+                                <button
+                                  className="action-btn"
+                                  type="button"
+                                  onClick={() => setSelectedMemberForEdit(member)}
+                                  title="Editar datos del miembro"
+                                >
+                                  <Edit2 size={12} />
+                                </button>
+                              )}
                               {isAdmin && !member.archivado && (
                                 <>
-                                  <button
-                                    className="action-btn"
-                                    type="button"
-                                    onClick={() => setSelectedMemberForEdit(member)}
-                                    title="Editar datos del miembro"
-                                  >
-                                    <Edit2 size={12} />
-                                  </button>
                                   <button
                                     className="action-btn action-delete"
                                     type="button"
