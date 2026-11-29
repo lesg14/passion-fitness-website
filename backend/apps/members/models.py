@@ -60,6 +60,29 @@ class Member(models.Model):
         return self.membresia_vigente is not None
 
 
+class MemberDocumentChange(models.Model):
+    member = models.ForeignKey(
+        Member, on_delete=models.PROTECT, related_name="document_changes"
+    )
+    tipo_documento_anterior = models.CharField(max_length=3)
+    numero_documento_anterior = models.CharField(max_length=20)
+    tipo_documento_nuevo = models.CharField(max_length=3)
+    numero_documento_nuevo = models.CharField(max_length=20)
+    modificado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="member_document_changes",
+    )
+    modificado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-modificado_en", "-id"]
+
+    def __str__(self):
+        return f"{self.member}: {self.numero_documento_anterior} -> {self.numero_documento_nuevo}"
+
+
 class RenewalContact(models.Model):
     class Canal(models.TextChoices):
         LLAMADA = "llamada", "Llamada"
