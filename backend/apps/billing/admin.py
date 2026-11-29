@@ -59,9 +59,10 @@ class PaymentAdmin(admin.ModelAdmin):
     autocomplete_fields = ("member",)
 
     def get_readonly_fields(self, request, obj=None):
+        fields = ("anulado", "anulado_por", "anulado_por_nombre", "anulado_en", "motivo_anulacion")
         if obj and obj.membership.es_pareja:
-            return ("anulado", "membership", "member")
-        return ()
+            return fields + ("membership", "member")
+        return fields
 
     def has_delete_permission(self, request, obj=None):
         return False
