@@ -154,7 +154,7 @@ Todos los endpoints requieren sesión autenticada (`is_staff`). Las operaciones 
 | `GET`, `POST` | `/api/door-accounts/` | Admin | Listar y crear cuentas de puerta |
 | `GET`, `PATCH` | `/api/door-accounts/<id>/` | Admin | Consultar o actualizar usuario, contraseña y acceso de una cuenta de puerta |
 | `GET` | `/api/dashboard/?months=6` | Staff/Admin | Métricas clave, ingresos mensuales y distribución de planes |
-| `GET` | `/api/plans/` | Staff/Admin | Listar planes (activos para staff, todos para admin) |
+| `GET` | `/api/plans/` | Staff/Admin | Listar planes activos; el administrador puede pedir también los inactivos con `?all=true` |
 | `POST` | `/api/plans/` | Admin | Crear un nuevo plan de membresía |
 | `PATCH` | `/api/plans/<id>/` | Admin | Editar nombre, precio o pausar/activar un plan |
 | `DELETE` | `/api/plans/<id>/` | Admin | Eliminar o desactivar lógicamente un plan |
@@ -165,19 +165,21 @@ Todos los endpoints requieren sesión autenticada (`is_staff`). Las operaciones 
 | `DELETE` | `/api/members/<id>/` | Admin | Archivar miembro, conservando pagos y membresías |
 | `PATCH` | `/api/members/<id>/` | Admin | Archivar (`archivado: true`) o restaurar (`archivado: false`) un miembro |
 | `GET` | `/api/payments/?member_id=<id>` | Staff/Admin | Consultar historial de pagos; `search` acepta nombre, documento, plan o referencia |
-| `POST` | `/api/payments/` | Staff/Admin | Registrar pago y renovar membresía a un miembro existente |
+| `POST` | `/api/payments/` | Staff/Admin | Registrar pago y renovar membresía a un miembro existente no archivado |
 | `POST` | `/api/pair-registrations/` | Staff/Admin | Registrar dos personas, pagos y membresías de un plan de pareja |
 | `POST` | `/api/payments/<id>/void/` | Admin | Anular el pago, excluirlo de ingresos e inactivar su membresía conservando sus fechas |
 | `POST` | `/api/memberships/<id>/freeze/` | Admin | Añadir 5 días a una membresía vigente, una sola vez |
 | `PATCH` | `/api/memberships/<id>/start-date/` | Staff/Admin | Corregir `fecha_inicio`, desplazando `fecha_fin` para conservar la duración |
 
-La fecha de nacimiento es opcional y no puede ser posterior a hoy en Colombia; si no se conoce, se conserva como `NULL`. El número de documento debe tener de 1 a 10 dígitos; el teléfono es opcional y, si se proporciona, debe tener exactamente 10 dígitos. Estas validaciones se aplican al registrar o modificar los campos, para todos los tipos de documento. Los datos anteriores no se modifican automáticamente.
+La fecha de nacimiento es opcional y no puede ser posterior a hoy en Colombia; si no se conoce, se conserva como `NULL`. El número de documento debe tener de 1 a 10 dígitos; el teléfono es opcional y, si se proporciona, debe tener exactamente 10 dígitos. Estas validaciones se aplican al registrar o modificar los campos, para todos los tipos de documento. Recepción y administración pueden modificar el tipo y número de documento; cada cambio queda en el historial de la ficha del miembro en Django Admin, con valor anterior, valor nuevo, fecha/hora y usuario responsable.
 
 El correo electrónico es opcional y, si se proporciona, debe tener un formato válido (por ejemplo, `nombre@ejemplo.com`). El formulario realiza una comprobación inicial y el servidor valida el formato al registrar o editar; estas comprobaciones no verifican que la dirección exista.
 
 El campo `user_id` vincula opcionalmente al miembro con una cuenta de Django para un posible portal de clientes; el registro actual no crea ni vincula esa cuenta.
 
-En **Historial de Pagos**, se puede corregir el inicio de una membresía individual; el administrador también puede congelar una membresía si está vigente, no se ha congelado antes y no tiene pagos anulados. La corrección conserva los cinco días adicionales si ya se aplicaron. Ninguna de estas operaciones crea pagos ni modifica los ingresos u otras membresías; revisa posibles solapamientos con renovaciones existentes.
+En **Historial de Pagos**, se puede corregir el inicio de una membresía individual; el administrador también puede congelar una membresía si está vigente, no se ha congelado antes, no tiene pagos anulados y su plan no es gratuito. La corrección tampoco está disponible para pagos anulados o planes gratuitos, y conserva los cinco días adicionales si ya se aplicaron. Ninguna de estas operaciones crea pagos ni modifica los ingresos u otras membresías; revisa posibles solapamientos con renovaciones existentes.
+
+Los planes admiten precio y duración de cero para días de cortesía. Una membresía de duración cero termina el mismo día en que inicia y no se puede congelar ni corregir.
 
 Los planes marcados como **pareja** requieren dos personas distintas, existentes o nuevas, con una fecha de inicio común. El precio del plan se cobra a cada persona por separado, con un pago y una membresía independiente. Si alguna tiene una membresía vigente o programada, la fecha común debe ser posterior al vencimiento más lejano de ambas. Cada una puede congelarse por separado. Sus pagos no pueden anularse ni corregirse sus fechas de inicio; esta restricción también aplica a las membresías históricas del plan existente llamado «Pareja». Los pagos ya anulados conservan su estado. Cada inscripción vincula a los dos participantes solo para ese período; en renovaciones pueden escoger otro compañero.
 
