@@ -101,7 +101,9 @@ En **Ingresos y bitácora**, recepción y administración pueden buscar un miemb
 
 ## Portal de miembros
 
-Los miembros pueden iniciar sesión seleccionando **Miembro**. En el entorno de pruebas, prepara todas las cuentas ejecutando desde `backend`:
+El portal no forma parte de V1. Está deshabilitado por defecto: la pestaña muestra un aviso y se bloquean el inicio de sesión, las sesiones existentes y el endpoint. Para pruebas aisladas puede habilitarse con `DJANGO_MEMBER_PORTAL_ENABLED=True`. No habilites el portal en producción ni ejecutes el comando siguiente con datos reales para V1.
+
+En un entorno de pruebas con el portal habilitado, los miembros pueden iniciar sesión seleccionando **Miembro**. Prepara las cuentas ejecutando desde `backend`:
 
 ```powershell
 ..\.venv\Scripts\python manage.py crear_credenciales_miembros
@@ -138,6 +140,26 @@ Push-Location backend
 
 La importación histórica desde Excel aún está pendiente. El archivo debe revisarse primero para definir la relación entre miembros, planes, pagos y periodos, resolver documentos duplicados y cuadrar los totales antes de cargar datos reales.
 
+## Preparación para producción V1
+
+Una opción es un servidor Linux administrado con proxy inverso, Django detrás de un servidor WSGI, PostgreSQL y Redis en red privada. Otra es una plataforma administrada como [Render](https://render.com/docs/deploy-django), con PostgreSQL y [Key Value compatible con Redis](https://render.com/docs/key-value). Elige por costo total, soporte, ubicación, copias de seguridad y conectividad. Este repositorio aún no incluye manifiesto de despliegue ni servidor WSGI de producción configurado: la guía del proveedor requiere adaptación, no basta con copiar sus comandos.
+
+1. Construye el frontend con `npm ci` y `npm run build` en `frontend`. Instala las dependencias de `backend/requirements.txt` y agrega un servidor WSGI apropiado para el entorno, por ejemplo Gunicorn en Linux. No uses `runserver` en producción.
+2. Expón todo bajo un mismo origen HTTPS: el proxy sirve `frontend/dist`, enruta `/api/` y `/admin/` a Django y sirve los estáticos de Django generados por `manage.py collectstatic`. Las rutas de React, incluida `/acceso`, deben devolver `index.html` si no corresponden a un archivo. El proxy debe limpiar las cabeceras reenviadas del cliente y establecer correctamente `X-Forwarded-Proto`; activa `DJANGO_BEHIND_HTTPS_PROXY` solo si confías en ese proxy.
+3. Configura secretos en el gestor del proveedor, no en Git: `DJANGO_DEBUG=False`, una `DJANGO_SECRET_KEY` aleatoria, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` con el origen HTTPS, `DJANGO_MEMBER_PORTAL_ENABLED=False` y las variables `DB_*` que consume este proyecto. Una URL `DATABASE_URL` por sí sola no configura esta aplicación. Utiliza PostgreSQL privado con TLS verificado (`DB_SSLMODE=verify-full` y `DB_SSLROOTCERT` según proveedor), Redis privado compartido y HTTPS válido. Revisa HSTS y el proxy antes de activarlos permanentemente.
+4. Antes del primer despliegue, respalda la base existente y prueba la restauración. En una copia, revisa duplicados de pagos por membresía y ejecuta `manage.py migrate`; la migración falla si existen duplicados y no los corrige. A continuación ejecuta `manage.py check --deploy` con **las variables reales de producción** y resuelve sus advertencias. Ejecuta las migraciones de forma controlada, no simultáneamente desde varios workers.
+5. Crea cuentas administrativas y de puerta con contraseñas únicas, comprueba los permisos, programa respaldos y restauraciones de prueba, monitoreo y `purgar_bitacora_acceso`. Prueba desde recepción y el dispositivo de entrada con datos de prueba antes de abrir el servicio. Define la importación, conciliación y política de tratamiento/retención de datos antes de cargar datos reales.
+
+### Caché de acceso: local y compartida
+
+Sin `DJANGO_CACHE_URL`, Django usa `LocMemCache`: está en la memoria del **proceso del servidor**, no del navegador ni del kiosco. Es útil para desarrollo con un único proceso, pero reiniciar borra los contadores y varios workers o servidores no comparten límites. No permite funcionamiento sin conexión.
+
+Para compartirlos, instala las dependencias actualizadas y configura `DJANGO_CACHE_URL` con la URL privada `redis://` o `rediss://` del mismo Redis para todos los procesos Django. Configura el mismo `DJANGO_CACHE_KEY_PREFIX` para instancias de esta aplicación y uno distinto para otros entornos. Mantén Redis fuera de Internet, restringe su red y credenciales, usa TLS cuando corresponda y no publiques la URL. El kiosco se conecta solo a la aplicación HTTPS. Un Redis inaccesible produce errores: no hay conmutación silenciosa a memoria local.
+
+Para comprobar que se comparte, desde dos procesos o instancias Django distintos con la misma configuración ejecuta primero `python manage.py shell -c "from django.core.cache import cache; cache.set('prueba-compartida', 'ok', 90)"` y luego `python manage.py shell -c "from django.core.cache import cache; print(cache.get('prueba-compartida'))"`: el segundo debe mostrar `ok`. No uses datos personales en la clave ni el valor.
+
+En un entorno de prueba, inicia sesión en `/acceso` desde el dispositivo final; consulta un documento de prueba válido y uno inexistente, y comprueba la bitácora. Para probar el bloqueo, envía cinco documentos inexistentes consecutivos y comprueba que el siguiente intento recibe 429; espera 60 segundos desde el primer fallo y vuelve a probar. El límite adicional es 10 solicitudes por minuto por cuenta y puede afectar esta prueba: realiza las pruebas espaciadas y espera a que pase la ventana antes de repetirlas. Prueba también atravesando distintos workers/instancias y tras un reinicio. Estos límites de Django REST Framework usan operaciones de caché no atómicas y son aproximados bajo solicitudes concurrentes; Redis compartido no garantiza un límite estricto contra ataques. Para producción agrega controles de tasa robustos en el proxy y monitoreo.
+
 ## API
 
 Todos los endpoints requieren sesión autenticada (`is_staff`). Las operaciones marcadas con `(Admin)` requieren permisos de superusuario (`is_superuser`). React gestiona automáticamente el token CSRF.
@@ -167,9 +189,9 @@ Todos los endpoints requieren sesión autenticada (`is_staff`). Las operaciones 
 | `GET` | `/api/payments/?member_id=<id>` | Staff/Admin | Consultar historial de pagos; `search` acepta nombre, documento, plan o referencia |
 | `POST` | `/api/payments/` | Staff/Admin | Registrar pago y renovar membresía a un miembro existente no archivado |
 | `POST` | `/api/pair-registrations/` | Staff/Admin | Registrar dos personas, pagos y membresías de un plan de pareja |
-| `POST` | `/api/payments/<id>/void/` | Admin | Anular el pago, excluirlo de ingresos e inactivar su membresía conservando sus fechas |
+| `POST` | `/api/payments/<id>/void/` | Admin | Anular con `{"motivo":"..."}` obligatorio (máximo 500 caracteres); excluir de ingresos e inactivar la membresía conservando sus fechas |
 | `POST` | `/api/memberships/<id>/freeze/` | Admin | Añadir 5 días a una membresía vigente, una sola vez |
-| `PATCH` | `/api/memberships/<id>/start-date/` | Staff/Admin | Corregir `fecha_inicio`, desplazando `fecha_fin` para conservar la duración |
+| `PATCH` | `/api/memberships/<id>/start-date/` | Staff/Admin | Corregir `fecha_inicio` solo si el inicio actual es hoy en Colombia, desplazando `fecha_fin` para conservar la duración |
 
 La fecha de nacimiento es opcional y no puede ser posterior a hoy en Colombia; si no se conoce, se conserva como `NULL`. El número de documento debe tener de 1 a 10 dígitos; el teléfono es opcional y, si se proporciona, debe tener exactamente 10 dígitos. Estas validaciones se aplican al registrar o modificar los campos, para todos los tipos de documento. Recepción y administración pueden modificar el tipo y número de documento; cada cambio queda en el historial de la ficha del miembro en Django Admin, con valor anterior, valor nuevo, fecha/hora y usuario responsable.
 
@@ -177,7 +199,7 @@ El correo electrónico es opcional y, si se proporciona, debe tener un formato v
 
 El campo `user_id` vincula opcionalmente al miembro con una cuenta de Django para un posible portal de clientes; el registro actual no crea ni vincula esa cuenta.
 
-En **Historial de Pagos**, se puede corregir el inicio de una membresía individual; el administrador también puede congelar una membresía si está vigente, no se ha congelado antes, no tiene pagos anulados y su plan no es gratuito. La corrección tampoco está disponible para pagos anulados o planes gratuitos, y conserva los cinco días adicionales si ya se aplicaron. Ninguna de estas operaciones crea pagos ni modifica los ingresos u otras membresías; revisa posibles solapamientos con renovaciones existentes.
+En **Historial de Pagos**, se puede corregir el inicio de una membresía individual solo si su fecha de inicio actual es hoy en Colombia. Si se cambia a otro día, no podrá corregirse de nuevo salvo cuando esa fecha coincida con el día actual. El administrador también puede congelar una membresía si está vigente, no se ha congelado antes, no tiene pagos anulados y su plan no es gratuito. La corrección tampoco está disponible para pagos anulados o planes gratuitos, y conserva los cinco días adicionales si ya se aplicaron. Ninguna de estas operaciones crea pagos ni modifica los ingresos u otras membresías; revisa posibles solapamientos con renovaciones existentes.
 
 Los planes admiten precio y duración de cero para días de cortesía. Una membresía de duración cero termina el mismo día en que inicia y no se puede congelar ni corregir.
 
@@ -185,7 +207,7 @@ Los planes marcados como **pareja** requieren dos personas distintas, existentes
 
 Al actualizar una base existente ejecuta `migrate`: la migración marca el plan llamado exactamente «Pareja» y sus membresías históricas. No identifica ni vincula parejas de inscripciones anteriores. Otros planes de pareja deben configurarse como tales antes de registrar membresías; una vez tengan membresías, no puede cambiarse su tipo.
 
-Anular un pago impide que su membresía se considere activa, incluso si el pago se anuló anteriormente. Se conservan el pago, la membresía y sus fechas para auditoría; las renovaciones posteriores existentes no se desplazan. Las nuevas renovaciones automáticas ignoran las membresías con pagos anulados.
+Anular un pago impide que su membresía se considere activa, incluso si el pago se anuló anteriormente. Se registra el motivo, usuario y fecha/hora; estos datos y el estado son de solo lectura en Django Admin. El historial muestra los detalles, o indica que no están disponibles en anulaciones antiguas. No se puede repetir una anulación para reemplazarlos. Se conservan el pago, la membresía y sus fechas; las renovaciones posteriores existentes no se desplazan. Las nuevas renovaciones automáticas ignoran las membresías con pagos anulados. Registrar una anulación no realiza ni demuestra una devolución de dinero.
 
 La relación entre pago y membresía es uno a uno: cada membresía admite como máximo un pago. Cada renovación crea una membresía nueva, así que los pagos de meses distintos siguen siendo registros separados.
 
