@@ -246,8 +246,8 @@ function CurrentDateTime() {
   );
 }
 
-function LoginScreen({ onLogin, connectionError }) {
-  const [role, setRole] = useState('member');
+function LoginScreen({ onLogin, connectionError, memberPortalEnabled }) {
+  const [role, setRole] = useState('staff');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -311,7 +311,7 @@ function LoginScreen({ onLogin, connectionError }) {
           >
             <ShieldCheck size={14} /> Administrador
           </button>
-          <button
+          {memberPortalEnabled && <button
             type="button"
             role="tab"
             aria-selected={role === 'member'}
@@ -319,7 +319,7 @@ function LoginScreen({ onLogin, connectionError }) {
             onClick={() => setRole('member')}
           >
             <Users size={14} /> Miembro
-          </button>
+          </button>}
         </div>
 
         {(connectionError || formError) && (
@@ -885,7 +885,7 @@ function NewPaymentDialog({ members, plans, onClose, onSuccess }) {
 function RenewPaymentDialog({ member, plans, members, onClose, onSuccess }) {
   const initialPlan = plans.find((p) => p.id === member.plan_id) || plans[0];
   const [planId, setPlanId] = useState(initialPlan?.id || '');
-  const [montoCop, setMontoCop] = useState(initialPlan?.precio_cop || '');
+  const [montoCop, setMontoCop] = useState(initialPlan?.precio_cop ?? '');
   const [metodo, setMetodo] = useState('efectivo');
   const [referencia, setReferencia] = useState('');
 
@@ -1020,8 +1020,8 @@ function RenewPaymentDialog({ member, plans, members, onClose, onSuccess }) {
               Monto a cobrar (COP)
               <input
                 type="number"
-                min="1000"
-                step="1000"
+                min={selectedPlan?.precio_cop === 0 ? 0 : 1}
+                step="1"
                 required
                 value={montoCop}
                 onChange={(event) => setMontoCop(event.target.value)}
@@ -1305,8 +1305,8 @@ function EditPlanDialog({ plan, onClose, onSuccess }) {
               Precio (COP)
               <input
                 type="number"
-                min="1000"
-                step="1000"
+                min="0"
+                step="1"
                 required
                 value={form.precio_cop}
                 onChange={(e) => setForm({ ...form, precio_cop: e.target.value })}
@@ -1316,7 +1316,7 @@ function EditPlanDialog({ plan, onClose, onSuccess }) {
               Duración (días)
               <input
                 type="number"
-                min="1"
+                min="0"
                 required
                 value={form.duracion_dias}
                 onChange={(e) => setForm({ ...form, duracion_dias: e.target.value })}
@@ -2050,8 +2050,8 @@ function PlansManagementView({ onBackToDashboard, showToast, onPlanListChanged }
                 Precio (COP)
                 <input
                   type="number"
-                  min="1000"
-                  step="1000"
+                  min="0"
+                  step="1"
                   required
                   placeholder="Ej: 220000"
                   value={newPlan.precio_cop}
@@ -2064,7 +2064,7 @@ function PlansManagementView({ onBackToDashboard, showToast, onPlanListChanged }
                 Duración (días)
                 <input
                   type="number"
-                  min="1"
+                  min="0"
                   required
                   placeholder="Ej: 90"
                   value={newPlan.duracion_dias}
@@ -2308,12 +2308,14 @@ function PlansManagementView({ onBackToDashboard, showToast, onPlanListChanged }
 function VoidPaymentConfirmDialog({ payment, onClose, onSuccess }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [motivo, setMotivo] = useState('');
 
-  async function confirmVoid() {
+  async function confirmVoid(event) {
+    event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      await apiRequest(`/payments/${payment.id}/void/`, { method: 'POST' });
+      await apiRequest(`/payments/${payment.id}/void/`, { method: 'POST', body: { motivo } });
       onSuccess(`Pago #${payment.id} de ${formatCurrency(payment.monto_cop)} anulado correctamente.`);
       onClose();
     } catch (requestError) {
@@ -2354,20 +2356,25 @@ function VoidPaymentConfirmDialog({ payment, onClose, onSuccess }) {
           </p>
         )}
 
-        <div className="dialog-actions">
-          <button className="button button-quiet" type="button" onClick={onClose}>
-            Cancelar
-          </button>
-          <button
-            className="button"
-            style={{ background: '#b73824', color: '#fff' }}
-            type="button"
-            onClick={confirmVoid}
-            disabled={busy}
-          >
-            {busy ? 'Anulando…' : 'Sí, anular pago'}
-          </button>
-        </div>
+        <form className="member-form" onSubmit={confirmVoid}>
+          <label>
+            Motivo de la anulación
+            <textarea required maxLength={500} value={motivo} onChange={(event) => setMotivo(event.target.value)} />
+          </label>
+          <div className="dialog-actions">
+            <button className="button button-quiet" type="button" onClick={onClose}>
+              Cancelar
+            </button>
+            <button
+              className="button"
+              style={{ background: '#b73824', color: '#fff' }}
+              type="submit"
+              disabled={busy || !motivo.trim()}
+            >
+              {busy ? 'Anulando…' : 'Sí, anular pago'}
+            </button>
+          </div>
+        </form>
       </section>
     </div>
   );
@@ -2879,6 +2886,13 @@ function PaymentHistoryView({
                           <i />
                           {payment.anulado ? 'Anulado' : 'Pagado'}
                         </span>
+                        {payment.anulado && (
+                          <small style={{ display: 'block', marginTop: 4 }}>
+                            {payment.anulado_en
+                              ? `${payment.anulado_por_nombre} · ${new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(payment.anulado_en))}: ${payment.motivo_anulacion}`
+                              : 'Anulación anterior sin detalle de auditoría'}
+                          </small>
+                        )}
                       </td>
                       <td>
                           <div className="member-actions">
@@ -2956,6 +2970,7 @@ function PaymentHistoryView({
 export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [memberPortalEnabled, setMemberPortalEnabled] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -2993,7 +3008,8 @@ export default function App() {
     let active = true;
     async function loadSession() {
       try {
-        await apiRequest('/auth/csrf/');
+        const config = await apiRequest('/auth/csrf/');
+        if (active) setMemberPortalEnabled(config.memberPortalEnabled);
         const session = await apiRequest('/auth/session/');
         if (active && session.role !== 'door') setUser(session);
       } catch (error) {
@@ -3148,7 +3164,7 @@ export default function App() {
   }
 
   if (authLoading) return <main className="loading-screen">Conectando con Passion Fitness…</main>;
-  if (!user) return <LoginScreen onLogin={handleLogin} connectionError={connectionError} />;
+  if (!user) return <LoginScreen onLogin={handleLogin} connectionError={connectionError} memberPortalEnabled={memberPortalEnabled} />;
 
   const metrics = dashboard?.metrics;
   const isAdmin = user.role === 'admin';
