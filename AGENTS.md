@@ -44,7 +44,6 @@ Oferta de membresía disponible.
 - Un plan desactivado no se muestra en listas para recepción; solo administradores ven planes inactivos.
 - La duración y el precio deben ser ≥ 0; los planes gratuitos de duración cero son válidos.
 - La duración no se puede modificar cuando el plan ya tiene membresías registradas; las membresías existentes conservan siempre sus fechas.
-- El precio debe ser ≥ 1 COP.
 - Un plan con membresías activas no se puede eliminar físicamente; se desactiva lógicamente (`activo = false`).
 
 ---
@@ -68,7 +67,7 @@ Período de validez de una membresía para un miembro en un plan.
 - La API crea una membresía con un pago y permite modificar sus fechas únicamente mediante las operaciones de congelación y corrección de inicio.
 - Las membresías operativas de un mismo miembro no pueden solaparse; los pagos, congelaciones y correcciones de inicio que produzcan solapamientos son rechazados.
 - El administrador puede congelar una membresía vigente una sola vez; la congelación añade cinco días calendario a `fecha_fin`.
-- Recepción o administración pueden corregir `fecha_inicio` de membresías individuales; `fecha_fin` se desplaza la misma cantidad de días, conservando la duración y la congelación ya aplicada. Las membresías de pareja no permiten esta corrección.
+- Recepción o administración pueden corregir `fecha_inicio` de membresías individuales solo si la fecha de inicio actual es hoy en Colombia; `fecha_fin` se desplaza la misma cantidad de días, conservando la duración y la congelación ya aplicada. Las membresías de pareja no permiten esta corrección.
 - No se pueden congelar ni corregir fechas de membresías con pagos anulados o asociadas a planes gratuitos.
 - Estas operaciones no crean pagos ni modifican otras membresías.
 
@@ -81,12 +80,13 @@ Registro de transacción financiera y su asociación con una membresía.
 **Atributos:**
 - `member`: Referencia al miembro (no se puede eliminar si hay pagos).
 - `membership`: Relación uno a uno con la membresía creada por este pago (no se puede eliminar); cada membresía admite como máximo un pago.
-- `monto_cop`: Monto pagado en pesos colombianos (entero positivo).
+- `monto_cop`: Monto pagado en pesos colombianos (entero positivo; cero para planes gratuitos).
 - `metodo`: Método de pago: `efectivo`, `nequi`, `daviplata`, `transferencia`, `tarjeta`.
 - `fecha`: Fecha del pago (predeterminada: hoy, zona horaria de Colombia).
 - `referencia`: Número de referencia o comprobante (máx. 100 caracteres, opcional).
 - `registrado_por`: Usuario que registró el pago (staff o administrador; puede ser `NULL` si lo registra el sistema).
 - `anulado`: Booleano (predeterminado: `false`). Marca lógica para indicar que el pago fue anulado.
+- `anulado_por`, `anulado_por_nombre`, `anulado_en`, `motivo_anulacion`: usuario, nombre histórico, fecha y motivo de una nueva anulación. Las anulaciones antiguas no tienen estos datos.
 
 **Restricciones de negocio:**
 - No se pueden eliminar pagos; se anulan con `anulado = true`.
@@ -176,7 +176,7 @@ Operaciones permitidas:
 ### Congelar o corregir una membresía
 
 - `POST /api/memberships/<id>/freeze/`: administrador; solo para una membresía vigente y no congelada. Añade cinco días a la fecha final y registra `congelada = true`.
-- `PATCH /api/memberships/<id>/start-date/`: recepción o administrador; solo para membresías individuales, recibe `{"fecha_inicio": "AAAA-MM-DD"}` y desplaza la fecha final por la misma diferencia. Recepción no puede modificar membresías de miembros archivados.
+- `PATCH /api/memberships/<id>/start-date/`: recepción o administrador; solo para membresías individuales cuya fecha de inicio actual sea hoy en Colombia, recibe `{"fecha_inicio": "AAAA-MM-DD"}` y desplaza la fecha final por la misma diferencia. Recepción no puede modificar membresías de miembros archivados.
 - Ninguna operación crea ni altera pagos, importes o ingresos. Las demás membresías no se desplazan automáticamente; verificar posibles solapamientos.
 
 ### Registrar Miembro con Primera Membresía
@@ -264,9 +264,11 @@ Operaciones permitidas:
 
 **Rol:** Administrador únicamente  
 **Endpoint:** `POST /api/payments/<id>/void/`
+**Cuerpo:** `{"motivo": "Descripción de la anulación"}` (obligatorio, máximo 500 caracteres).
 
 **Efecto:**
 - Para pagos distintos de los de pareja, marca `Payment.anulado = true`.
+- Registra motivo, usuario y fecha/hora. Una anulación previa no se puede repetir ni sobrescribir.
 - La membresía deja de considerarse activa y no puede congelarse; se conservan sus fechas originales.
 - Las renovaciones posteriores ya registradas conservan sus fechas.
 - El pago se excluye de reportes de ingresos.
@@ -359,6 +361,8 @@ Operaciones permitidas:
 - La falta de permisos para el rol devuelve error 403.
 
 ### Portal de miembros
+
+- Fuera de V1: está deshabilitado por defecto mediante `DJANGO_MEMBER_PORTAL_ENABLED`; la pestaña muestra un aviso y se deniegan sesiones existentes y acceso directo a la API. Se puede habilitar explícitamente para pruebas aisladas.
 
 - Las cuentas de miembros usan usuarios Django activos vinculados uno a uno mediante `Member.user`; no son cuentas `is_staff` ni `is_superuser`.
 - El login acepta `role: "member"` únicamente para un miembro vinculado y no archivado.
