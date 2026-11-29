@@ -80,7 +80,7 @@ Registro de transacción financiera y su asociación con una membresía.
 
 **Atributos:**
 - `member`: Referencia al miembro (no se puede eliminar si hay pagos).
-- `membership`: Referencia a la membresía creada por este pago (no se puede eliminar).
+- `membership`: Relación uno a uno con la membresía creada por este pago (no se puede eliminar); cada membresía admite como máximo un pago.
 - `monto_cop`: Monto pagado en pesos colombianos (entero positivo).
 - `metodo`: Método de pago: `efectivo`, `nequi`, `daviplata`, `transferencia`, `tarjeta`.
 - `fecha`: Fecha del pago (predeterminada: hoy, zona horaria de Colombia).
@@ -97,6 +97,7 @@ Registro de transacción financiera y su asociación con una membresía.
 - Las renovaciones ya registradas conservan sus fechas; las nuevas renovaciones automáticas ignoran membresías con pagos anulados.
 - El monto pagado puede diferir del precio del plan (descuentos, retrasos, etc.).
 - Cada pago crea exactamente una membresía en la misma transacción.
+- La relación uno a uno en la base de datos impide asociar varios pagos a una misma membresía. El flujo atómico crea ambos registros juntos y Django Admin no permite crear membresías aisladas; una FK unidireccional no impide por sí sola que código SQL/ORM directo cree una membresía sin pago.
 
 ---
 

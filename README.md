@@ -134,7 +134,7 @@ Push-Location backend
 ..\.venv\Scripts\python manage.py check --database default
 ```
 
-`migrate` crea las tablas, pero no copia los datos de SQLite ni importa el Excel. No cambies la base de uso diario hasta tener respaldos y reconciliar los registros importados. En producción, configura HTTPS, cookies seguras, `DB_SSLMODE=verify-full` y `DB_SSLROOTCERT` con el certificado raíz de PostgreSQL.
+`migrate` crea las tablas, pero no copia los datos de SQLite ni importa el Excel. La migración de pagos exige como máximo un pago por membresía y aborta con los identificadores afectados si encuentra pagos duplicados; corrige esos datos antes de reintentarla. No cambia ni fusiona registros automáticamente. No cambies la base de uso diario hasta tener respaldos y reconciliar los registros importados. En producción, configura HTTPS, cookies seguras, `DB_SSLMODE=verify-full` y `DB_SSLROOTCERT` con el certificado raíz de PostgreSQL.
 
 La importación histórica desde Excel aún está pendiente. El archivo debe revisarse primero para definir la relación entre miembros, planes, pagos y periodos, resolver documentos duplicados y cuadrar los totales antes de cargar datos reales.
 
@@ -186,6 +186,8 @@ Los planes marcados como **pareja** requieren dos personas distintas, existentes
 Al actualizar una base existente ejecuta `migrate`: la migración marca el plan llamado exactamente «Pareja» y sus membresías históricas. No identifica ni vincula parejas de inscripciones anteriores. Otros planes de pareja deben configurarse como tales antes de registrar membresías; una vez tengan membresías, no puede cambiarse su tipo.
 
 Anular un pago impide que su membresía se considere activa, incluso si el pago se anuló anteriormente. Se conservan el pago, la membresía y sus fechas para auditoría; las renovaciones posteriores existentes no se desplazan. Las nuevas renovaciones automáticas ignoran las membresías con pagos anulados.
+
+La relación entre pago y membresía es uno a uno: cada membresía admite como máximo un pago. Cada renovación crea una membresía nueva, así que los pagos de meses distintos siguen siendo registros separados.
 
 Para activar la nueva funcionalidad en una base existente, aplica las migraciones:
 
