@@ -17,6 +17,10 @@ class MembershipOverlapError(ValueError):
     """Raised when a new operational membership overlaps an existing one."""
 
 
+class ArchivedMemberError(ValueError):
+    """Raised when a payment is attempted for an archived member."""
+
+
 class Membership(models.Model):
     member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="memberships")
     plan = models.ForeignKey("plans.Plan", on_delete=models.PROTECT, related_name="memberships")
@@ -73,13 +77,15 @@ class Payment(models.Model):
 def registrar_pago(member, plan, metodo, monto_cop=None, fecha=None, referencia="", usuario=None, fecha_inicio=None, grupo_pareja=None):
     """Registra un pago y crea la membresía. Si se especifica fecha_inicio se usa; de lo contrario inicia al terminar la última vigente."""
     member = type(member).objects.select_for_update().get(pk=member.pk)
+    if member.archivado:
+        raise ArchivedMemberError("No se pueden registrar pagos para miembros archivados.")
     fecha = fecha or timezone.localdate()
     if fecha_inicio:
         inicio = fecha_inicio
     else:
         ultima = member.memberships.operativas().filter(fecha_fin__gte=fecha).order_by("-fecha_fin").first()
         inicio = ultima.fecha_fin + timedelta(days=1) if ultima else fecha
-    fin = inicio + timedelta(days=plan.duracion_dias - 1)
+    fin = inicio + timedelta(days=max(plan.duracion_dias - 1, 0))
     if member.memberships.operativas().filter(
         fecha_inicio__lte=fin,
         fecha_fin__gte=inicio,
