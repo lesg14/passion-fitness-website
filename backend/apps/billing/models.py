@@ -65,6 +65,16 @@ class Payment(models.Model):
     )
     # Los pagos no se borran: se anulan para conservar la auditoría
     anulado = models.BooleanField(default=False)
+    anulado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="pagos_anulados",
+    )
+    anulado_por_nombre = models.CharField(max_length=150, blank=True)
+    anulado_en = models.DateTimeField(null=True, blank=True)
+    motivo_anulacion = models.CharField(max_length=500, blank=True)
 
     class Meta:
         ordering = ["-fecha", "-id"]
