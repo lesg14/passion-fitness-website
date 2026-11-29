@@ -34,15 +34,15 @@ Oferta de membresía disponible.
 
 **Atributos:**
 - `nombre`: Nombre descriptivo (máx. 100 caracteres, único).
-- `precio_cop`: Precio en pesos colombianos (entero positivo).
-- `duracion_dias`: Duración de la membresía en días (entero positivo).
+- `precio_cop`: Precio en pesos colombianos (entero no negativo).
+- `duracion_dias`: Duración de la membresía en días (entero no negativo). Los planes de cortesía usan `0` y terminan el mismo día en que empiezan.
 - `activo`: Booleano (predeterminado: `true`). Si es falso, el plan no se ofrece a nuevos miembros, pero las membresías existentes permanecen vigentes.
 - `es_pareja`: Identifica planes para dos personas, con precio por persona. No se puede cambiar el tipo de un plan con membresías.
 
 **Restricciones de negocio:**
 - El nombre del plan debe ser único.
 - Un plan desactivado no se muestra en listas para recepción; solo administradores ven planes inactivos.
-- La duración debe ser ≥ 1 día.
+- La duración y el precio deben ser ≥ 0; los planes gratuitos de duración cero son válidos.
 - La duración no se puede modificar cuando el plan ya tiene membresías registradas; las membresías existentes conservan siempre sus fechas.
 - El precio debe ser ≥ 1 COP.
 - Un plan con membresías activas no se puede eliminar físicamente; se desactiva lógicamente (`activo = false`).
@@ -69,6 +69,7 @@ Período de validez de una membresía para un miembro en un plan.
 - Las membresías operativas de un mismo miembro no pueden solaparse; los pagos, congelaciones y correcciones de inicio que produzcan solapamientos son rechazados.
 - El administrador puede congelar una membresía vigente una sola vez; la congelación añade cinco días calendario a `fecha_fin`.
 - Recepción o administración pueden corregir `fecha_inicio` de membresías individuales; `fecha_fin` se desplaza la misma cantidad de días, conservando la duración y la congelación ya aplicada. Las membresías de pareja no permiten esta corrección.
+- No se pueden congelar ni corregir fechas de membresías con pagos anulados o asociadas a planes gratuitos.
 - Estas operaciones no crean pagos ni modifican otras membresías.
 
 ---
@@ -89,6 +90,7 @@ Registro de transacción financiera y su asociación con una membresía.
 
 **Restricciones de negocio:**
 - No se pueden eliminar pagos; se anulan con `anulado = true`.
+- No se pueden registrar pagos ni renovaciones para miembros archivados.
 - Un pago anulado se excluye de reportes de ingresos y métricas.
 - Los pagos de pareja no pueden anularse. Los pagos de pareja ya anulados conservan su estado.
 - En los demás pagos, la anulación inactiva la membresía asociada sin borrar ni modificar sus fechas; se aplica también a pagos anteriormente anulados.
@@ -127,6 +129,7 @@ El sistema evalúa el estado de un miembro en tiempo real según la zona horaria
 Operaciones permitidas:
 - Registrar nuevos miembros (crear `Member` + `Payment` + `Membership`).
 - Actualizar datos de miembros no archivados (nombres, apellidos, teléfono, email y fecha de nacimiento).
+- Modificar el tipo y número de documento de miembros no archivados; cada cambio registra los valores anteriores y nuevos, fecha/hora y usuario responsable.
 - Registrar pagos y renovar membresías.
 - Corregir la fecha de inicio de una membresía de un miembro no archivado, sin crear un pago.
 - Consultar dashboard y estadísticas.
@@ -137,7 +140,6 @@ Operaciones permitidas:
 
 Operaciones **prohibidas:**
 - Crear, editar o desactivar planes.
-- Editar documentos de identidad de miembros.
 - Archivar o restaurar miembros.
 - Anular pagos.
 - Congelar membresías.
@@ -152,7 +154,7 @@ Operaciones **prohibidas:**
 Operaciones permitidas:
 - **Todas las de Recepción** +
 - Crear, editar y desactivar planes.
-- Editar documento de identidad de un miembro.
+- Consultar el historial de cambios de documentos de identidad.
 - Archivar (`archivado = true`) o restaurar (`archivado = false`) miembros.
 - Anular pagos (`Payment.anulado = true`).
 - Congelar una membresía vigente una sola vez, añadiendo cinco días.
@@ -232,7 +234,7 @@ Operaciones permitidas:
    - Si no, busca la membresía más reciente del miembro.
    - Si existe y su `fecha_fin >= hoy`, la nueva membresía inicia en `fecha_fin + 1 día`.
    - Si no existe o ambas están en el pasado, inicia hoy.
-2. Calcula `fecha_fin = fecha_inicio + (plan.duracion_dias - 1)`.
+2. Calcula `fecha_fin = fecha_inicio + max(plan.duracion_dias - 1, 0)`; un plan de duración cero termina el mismo día de inicio.
 3. Crea `Membership(member, plan, fecha_inicio, fecha_fin)`.
 4. Crea `Payment(member, membership, monto_cop, metodo, fecha, referencia, usuario)`.
 
@@ -247,11 +249,12 @@ Operaciones permitidas:
 
 **Rol:** Recepción (datos de contacto) o Administrador (incluido documento)  
 **Endpoint:** `PATCH /api/members/<id>/`  
-**Parámetros:** Cualquier combinación de `nombres`, `apellidos`, `telefono`, `email`, `fecha_nacimiento` (Recepción); además, `tipo_documento`, `numero_documento`, `archivado` (Administrador). La fecha de nacimiento es opcional y puede establecerse en `null`.
+**Parámetros:** Cualquier combinación de `nombres`, `apellidos`, `telefono`, `email`, `fecha_nacimiento`, `tipo_documento` y `numero_documento` (Recepción); además, `archivado` (Administrador). La fecha de nacimiento es opcional y puede establecerse en `null`.
 
 **Restricciones:**
 - No se pueden cambiar `tipo_documento` o `numero_documento` si ya existen con los mismos valores en otro miembro.
-- Recepción no puede cambiar el documento ni archivar.
+- Cada cambio de documento registra el valor anterior y nuevo, el usuario responsable y la fecha/hora; el historial es de solo lectura en la ficha del miembro en Django Admin.
+- Recepción no puede archivar ni restaurar miembros.
 - Cambiar a `archivado = false` restaura un miembro.
 
 ---
@@ -314,7 +317,7 @@ Operaciones permitidas:
 
 **Comportamiento:**
 - **Recepción:** Solo planes con `activo = true`, ordenados por `duracion_dias`, luego `nombre`.
-- **Administrador:** Todos los planes (incluso inactivos), con parámetro `?all=true` explícito.
+- **Administrador:** Todos los planes (incluso inactivos) solo con parámetro `?all=true` explícito; recepción solo ve planes activos aunque envíe ese parámetro.
 
 ---
 
