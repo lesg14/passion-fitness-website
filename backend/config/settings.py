@@ -36,6 +36,7 @@ def env_list(name, default=()):
 
 # SECURITY WARNING: keep the secret key used in production secret!
 DEBUG = env_bool('DJANGO_DEBUG', True)
+MEMBER_PORTAL_ENABLED = env_bool('DJANGO_MEMBER_PORTAL_ENABLED', False)
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
     if not DEBUG:
@@ -131,6 +132,16 @@ elif DB_ENGINE == 'sqlite':
     }
 else:
     raise ImproperlyConfigured('DB_ENGINE debe ser sqlite o postgresql.')
+
+CACHE_URL = os.getenv('DJANGO_CACHE_URL', '').strip()
+if CACHE_URL:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': CACHE_URL,
+            'KEY_PREFIX': os.getenv('DJANGO_CACHE_KEY_PREFIX', 'passion-fitness'),
+        }
+    }
 
 
 # Password validation
