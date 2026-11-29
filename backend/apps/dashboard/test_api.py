@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.utils import timezone
 
@@ -444,6 +445,18 @@ class DashboardApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Payment.objects.count(), 0)
         self.assertEqual(Membership.objects.count(), 0)
+
+    def test_database_rejects_multiple_payments_for_one_membership(self):
+        payment = registrar_pago(self.member, self.plan, 'efectivo')
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Payment.objects.create(
+                    member=self.member,
+                    membership=payment.membership,
+                    monto_cop=self.plan.precio_cop,
+                    metodo='nequi',
+                )
+        self.assertEqual(Payment.objects.count(), 1)
 
     def test_payment_endpoint_with_custom_plan_and_custom_start_date(self):
         plan_tradicional = Plan.objects.create(nombre='Tradicional', precio_cop=120000, duracion_dias=90)
