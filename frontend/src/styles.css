@@ -241,6 +241,7 @@ button { color: inherit; }
   .member-portal-footer { padding: 0 16px 18px; line-height: 1.5; }
 }
 .login-tab.active { background: #fff; color: #1e352b; box-shadow: 0 1px 4px #00000018; }
+.login-portal-notice { padding: 14px; border: 1px solid #eadb9d; border-radius: 7px; color: #5f4b12; background: #fff9df; font-size: 14px; line-height: 1.5; }
 .role-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 12px; font-size: 9px; font-weight: 700; letter-spacing: 0.5px; }
 .role-pill.admin { background: #fdf2d8; color: #825b0e; border: 1px solid #f6deb3; }
 .role-pill.staff { background: #e3f2fd; color: #1565c0; border: 1px solid #bbdefb; }

@@ -42,6 +42,8 @@ const RevenueChart = lazy(() => import('./RevenueChart.jsx'));
 const PlansChart = lazy(() => import('./PlansChart.jsx'));
 const MemberStatusChart = lazy(() => import('./MemberStatusChart.jsx'));
 
+const SUPPORT_URL = 'https://wa.me/573019649834';
+
 const formatCurrency = (value) =>
   new Intl.NumberFormat('es-CO', {
     style: 'currency',
@@ -311,7 +313,7 @@ function LoginScreen({ onLogin, connectionError, memberPortalEnabled }) {
           >
             <ShieldCheck size={14} /> Administrador
           </button>
-          {memberPortalEnabled && <button
+          <button
             type="button"
             role="tab"
             aria-selected={role === 'member'}
@@ -319,7 +321,7 @@ function LoginScreen({ onLogin, connectionError, memberPortalEnabled }) {
             onClick={() => setRole('member')}
           >
             <Users size={14} /> Miembro
-          </button>}
+          </button>
         </div>
 
         {(connectionError || formError) && (
@@ -328,6 +330,9 @@ function LoginScreen({ onLogin, connectionError, memberPortalEnabled }) {
           </p>
         )}
 
+        {role === 'member' && !memberPortalEnabled ? (
+          <p className="login-portal-notice" role="status">El portal de miembros estará disponible próximamente.</p>
+        ) : (
         <form className="login-form" onSubmit={submit}>
           <label>
             Usuario o correo electrónico
@@ -367,7 +372,7 @@ function LoginScreen({ onLogin, connectionError, memberPortalEnabled }) {
             </button>
             {showRecovery && (
               <p id="login-recovery-help">
-                Si eres de recepción, solicita al administrador que restablezca tu contraseña. Si eres administrador, contacta a <a href="mailto:soporte@passionfitness.co">soporte</a>.
+                Si eres de recepción, solicita al administrador que restablezca tu contraseña. Si eres administrador, contacta a <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">soporte</a>.
               </p>
             )}
           </div>
@@ -375,7 +380,8 @@ function LoginScreen({ onLogin, connectionError, memberPortalEnabled }) {
             {busy ? 'Ingresando…' : 'Ingresar al panel'} <ArrowUpRight size={17} aria-hidden="true" />
           </button>
         </form>
-        <p className="login-support">¿Necesitas ayuda? <a href="mailto:soporte@passionfitness.co">Contacta a soporte</a></p>
+        )}
+        <p className="login-support">¿Necesitas ayuda? <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">Contacta a soporte</a></p>
       </section>
     </main>
   );
@@ -2465,6 +2471,12 @@ function PaymentHistoryView({
   const [page, setPage] = useState(1);
   const [reportPeriod, setReportPeriod] = useState('year');
   const [reportYear, setReportYear] = useState(String(new Date().getFullYear()));
+  const [today, setToday] = useState(getBogotaTodayString);
+
+  useEffect(() => {
+    const timer = setInterval(() => setToday(getBogotaTodayString()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   async function loadPayments(memberId) {
     setLoading(true);
@@ -2896,7 +2908,7 @@ function PaymentHistoryView({
                       </td>
                       <td>
                           <div className="member-actions">
-                            {!payment.es_pareja && (isAdmin || !payment.member_archivado) && (
+                            {!payment.anulado && !payment.es_pareja && payment.fecha_inicio === today && (isAdmin || !payment.member_archivado) && (
                               <button className="action-btn" type="button"
                                 onClick={() => setMembershipChange({ payment, action: 'start-date' })}>
                                 Corregir inicio
@@ -3276,7 +3288,7 @@ export default function App() {
 
         <div className="sidebar-bottom">
           <div className="sidebar-label">Gimnasio</div>
-          <a className="nav-link" href="mailto:soporte@passionfitness.co" aria-label="Soporte" title="Soporte">
+          <a className="nav-link" href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" aria-label="Soporte" title="Soporte">
             <CircleHelp size={18} />
             <span>Soporte</span>
           </a>
