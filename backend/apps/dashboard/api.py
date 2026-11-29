@@ -1204,7 +1204,7 @@ class MembershipFreezeView(APIView):
         Member.objects.select_for_update().get(pk=membership.member_id)
         membership = get_object_or_404(Membership.objects.select_for_update(), pk=pk)
         today = timezone.localdate()
-        if membership.payments.filter(anulado=True).exists():
+        if Payment.objects.filter(membership=membership, anulado=True).exists():
             raise serializers.ValidationError({'detail': 'No se puede congelar una membresía con un pago anulado.'})
         if membership.plan.precio_cop == 0:
             raise serializers.ValidationError({'detail': 'No se pueden congelar membresías gratuitas.'})
@@ -1251,7 +1251,7 @@ class MembershipStartDateView(APIView):
         membership = get_object_or_404(queryset.select_for_update(), pk=pk)
         if membership.es_pareja:
             raise serializers.ValidationError({'detail': 'No se puede corregir el inicio de una membresía de pareja.'})
-        if membership.payments.filter(anulado=True).exists():
+        if Payment.objects.filter(membership=membership, anulado=True).exists():
             raise serializers.ValidationError({'detail': 'No se puede corregir una membresía con un pago anulado.'})
         if membership.plan.precio_cop == 0:
             raise serializers.ValidationError({'detail': 'No se pueden corregir membresías gratuitas.'})
