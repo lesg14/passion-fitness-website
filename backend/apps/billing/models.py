@@ -42,7 +42,7 @@ class Membership(models.Model):
         hoy = timezone.localdate()
         return (
             self.fecha_inicio <= hoy <= self.fecha_fin
-            and not self.payments.filter(anulado=True).exists()
+            and not Payment.objects.filter(membership=self, anulado=True).exists()
         )
 
 
@@ -55,7 +55,7 @@ class Payment(models.Model):
         TARJETA = "tarjeta", "Tarjeta"
 
     member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="payments")
-    membership = models.ForeignKey(Membership, on_delete=models.PROTECT, related_name="payments")
+    membership = models.OneToOneField(Membership, on_delete=models.PROTECT, related_name="payment")
     monto_cop = models.PositiveIntegerField("monto (COP)")
     metodo = models.CharField(max_length=20, choices=Metodo.choices, default=Metodo.EFECTIVO)
     fecha = models.DateField(default=timezone.localdate)

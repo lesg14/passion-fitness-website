@@ -37,6 +37,9 @@ class MembershipAdmin(admin.ModelAdmin):
     autocomplete_fields = ("member",)
     readonly_fields = ("congelada",)
 
+    def has_add_permission(self, request):
+        return False
+
     def get_readonly_fields(self, request, obj=None):
         if obj and obj.es_pareja:
             return self.readonly_fields + ("fecha_inicio", "fecha_fin", "member", "plan", "es_pareja", "grupo_pareja")
