@@ -21,9 +21,15 @@ from rest_framework.views import APIView
 
 from apps.access.api import es_cuenta_puerta
 from apps.access.services import DOOR_GROUP
-from apps.billing.models import Membership, MembershipOverlapError, Payment, registrar_pago
+from apps.billing.models import (
+    ArchivedMemberError,
+    Membership,
+    MembershipOverlapError,
+    Payment,
+    registrar_pago,
+)
 from apps.dashboard.views import calcular_estadisticas
-from apps.members.models import Member, RenewalContact
+from apps.members.models import Member, MemberDocumentChange, RenewalContact
 from apps.members.validators import validate_birth_date, validate_document_number, validate_ten_digits
 from apps.plans.models import Plan
 
@@ -629,7 +635,7 @@ class PlanListCreateView(generics.ListCreateAPIView):
     serializer_class = PlanSerializer
 
     def get_queryset(self):
-        if self.request.user.is_superuser or self.request.query_params.get('all') == 'true':
+        if self.request.user.is_superuser and self.request.query_params.get('all') == 'true':
             return Plan.objects.all().order_by('duracion_dias', 'nombre')
         return Plan.objects.filter(activo=True).order_by('duracion_dias', 'nombre')
 
@@ -834,6 +840,26 @@ class MemberUpdateSerializer(MemberValidationFieldsMixin, serializers.ModelSeria
                 raise serializers.ValidationError({'numero_documento': 'Ya existe otro miembro con este documento.'})
         return attrs
 
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        instance = Member.objects.select_for_update().get(pk=instance.pk)
+        old_tipo_documento = instance.tipo_documento
+        old_numero_documento = instance.numero_documento
+        updated = super().update(instance, validated_data)
+        if (
+            updated.tipo_documento != old_tipo_documento
+            or updated.numero_documento != old_numero_documento
+        ):
+            MemberDocumentChange.objects.create(
+                member=updated,
+                tipo_documento_anterior=old_tipo_documento,
+                numero_documento_anterior=old_numero_documento,
+                tipo_documento_nuevo=updated.tipo_documento,
+                numero_documento_nuevo=updated.numero_documento,
+                modificado_por=self.context['request'].user,
+            )
+        return updated
+
 
 class MemberListCreateView(generics.ListCreateAPIView):
     serializer_class = MemberSerializer
@@ -898,7 +924,9 @@ class MemberDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class PaymentCreateSerializer(serializers.Serializer):
-    member_id = serializers.PrimaryKeyRelatedField(source='member', queryset=Member.objects.all())
+    member_id = serializers.PrimaryKeyRelatedField(
+        source='member', queryset=Member.objects.filter(archivado=False)
+    )
     plan_id = serializers.PrimaryKeyRelatedField(source='plan', queryset=Plan.objects.filter(activo=True))
     metodo = serializers.ChoiceField(choices=Payment.Metodo.choices)
     monto_cop = serializers.IntegerField(min_value=1, required=False)
@@ -923,6 +951,8 @@ class PaymentCreateSerializer(serializers.Serializer):
             )
         except MembershipOverlapError as exc:
             raise serializers.ValidationError({'fecha_inicio': str(exc)}) from exc
+        except ArchivedMemberError as exc:
+            raise serializers.ValidationError({'member_id': str(exc)}) from exc
 
 
 class PairNewMemberSerializer(MemberValidationFieldsMixin, serializers.Serializer):
@@ -1008,10 +1038,14 @@ class PairRegistrationSerializer(serializers.Serializer):
                 data = participant['nuevo_miembro'].copy()
                 data.pop('acepta_datos')
                 member = Member.objects.create(acepta_datos_en=timezone.now(), **data)
-            payments.append(registrar_pago(
-                member, plan, participant['metodo'], referencia=participant.get('referencia', ''),
-                usuario=self.context['request'].user, fecha_inicio=start, grupo_pareja=group,
-            ))
+            try:
+                payment = registrar_pago(
+                    member, plan, participant['metodo'], referencia=participant.get('referencia', ''),
+                    usuario=self.context['request'].user, fecha_inicio=start, grupo_pareja=group,
+                )
+            except ArchivedMemberError as exc:
+                raise serializers.ValidationError({'participantes': str(exc)}) from exc
+            payments.append(payment)
         return payments
 
 
@@ -1166,10 +1200,14 @@ class MembershipFreezeView(APIView):
 
     @transaction.atomic
     def post(self, request, pk):
+        membership = get_object_or_404(Membership, pk=pk)
+        Member.objects.select_for_update().get(pk=membership.member_id)
         membership = get_object_or_404(Membership.objects.select_for_update(), pk=pk)
         today = timezone.localdate()
         if membership.payments.filter(anulado=True).exists():
             raise serializers.ValidationError({'detail': 'No se puede congelar una membresía con un pago anulado.'})
+        if membership.plan.precio_cop == 0:
+            raise serializers.ValidationError({'detail': 'No se pueden congelar membresías gratuitas.'})
         if membership.congelada:
             raise serializers.ValidationError({'detail': 'Esta membresía ya fue congelada.'})
         if not membership.fecha_inicio <= today <= membership.fecha_fin:
@@ -1203,13 +1241,20 @@ class MembershipFreezeView(APIView):
 
 
 class MembershipStartDateView(APIView):
+    @transaction.atomic
     def patch(self, request, pk):
         queryset = Membership.objects.all()
         if not request.user.is_superuser:
             queryset = queryset.filter(member__archivado=False)
         membership = get_object_or_404(queryset, pk=pk)
+        Member.objects.select_for_update().get(pk=membership.member_id)
+        membership = get_object_or_404(queryset.select_for_update(), pk=pk)
         if membership.es_pareja:
             raise serializers.ValidationError({'detail': 'No se puede corregir el inicio de una membresía de pareja.'})
+        if membership.payments.filter(anulado=True).exists():
+            raise serializers.ValidationError({'detail': 'No se puede corregir una membresía con un pago anulado.'})
+        if membership.plan.precio_cop == 0:
+            raise serializers.ValidationError({'detail': 'No se pueden corregir membresías gratuitas.'})
         serializer = MembershipStartDateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         start_date = serializer.validated_data['fecha_inicio']

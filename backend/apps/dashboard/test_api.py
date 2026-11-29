@@ -6,7 +6,7 @@ from django.test import Client, TestCase
 from django.utils import timezone
 
 from apps.billing.models import Membership, Payment, registrar_pago
-from apps.members.models import Member, RenewalContact
+from apps.members.models import Member, MemberDocumentChange, RenewalContact
 from apps.plans.models import Plan
 from apps.dashboard.views import calcular_estadisticas
 
@@ -43,6 +43,23 @@ class DashboardApiTests(TestCase):
         response = self.client.get('/api/members/').json()
         self.assertEqual(response[0]['nombre'], 'Ana Gómez')
         self.assertEqual(response[0]['estado'], 'Sin membresía')
+
+    def test_staff_cannot_list_inactive_plans_with_all_flag(self):
+        inactive = Plan.objects.create(
+            nombre='Inactivo', precio_cop=50000, duracion_dias=15, activo=False
+        )
+        self.client.force_login(self.staff)
+        staff_response = self.client.get('/api/plans/?all=true')
+        self.assertEqual(staff_response.status_code, 200)
+        self.assertEqual([plan['nombre'] for plan in staff_response.json()], ['Mensual'])
+
+        self.client.force_login(self.admin)
+        admin_response = self.client.get('/api/plans/?all=true')
+        self.assertEqual(admin_response.status_code, 200)
+        self.assertEqual(
+            {plan['nombre'] for plan in admin_response.json()},
+            {'Mensual', inactive.nombre},
+        )
 
     def test_dashboard_comparatives_use_previous_month_and_ignore_voided_payments(self):
         first_of_month = self.hoy.replace(day=1)
@@ -329,6 +346,31 @@ class DashboardApiTests(TestCase):
         self.assertEqual(self.member.telefono, '')
         self.assertIsNone(self.member.fecha_nacimiento)
 
+    def test_staff_can_change_member_document_and_change_is_audited(self):
+        self.client.force_login(self.staff)
+        url = f'/api/members/{self.member.id}/'
+        response = self.client.patch(
+            url,
+            data=json.dumps({'tipo_documento': 'CE', 'numero_documento': '9876543210'}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        change = MemberDocumentChange.objects.get(member=self.member)
+        self.assertEqual(change.tipo_documento_anterior, 'CC')
+        self.assertEqual(change.numero_documento_anterior, '1234567890')
+        self.assertEqual(change.tipo_documento_nuevo, 'CE')
+        self.assertEqual(change.numero_documento_nuevo, '9876543210')
+        self.assertEqual(change.modificado_por, self.staff)
+        self.assertIsNotNone(change.modificado_en)
+
+        response = self.client.patch(
+            url,
+            data=json.dumps({'tipo_documento': 'CE', 'numero_documento': '9876543210'}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(MemberDocumentChange.objects.filter(member=self.member).count(), 1)
+
     def test_registration_and_update_validate_optional_email(self):
         self.client.force_login(self.staff)
         payload = {
@@ -385,6 +427,23 @@ class DashboardApiTests(TestCase):
         )
         self.assertEqual(Payment.objects.count(), 2)
         self.assertEqual(Payment.objects.order_by('-id').first().registrado_por, self.staff)
+
+    def test_payment_endpoint_rejects_archived_member(self):
+        self.member.archivado = True
+        self.member.save(update_fields=['archivado'])
+        self.client.force_login(self.staff)
+        response = self.client.post(
+            '/api/payments/',
+            data=json.dumps({
+                'member_id': self.member.id,
+                'plan_id': self.plan.id,
+                'metodo': 'efectivo',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Payment.objects.count(), 0)
+        self.assertEqual(Membership.objects.count(), 0)
 
     def test_payment_endpoint_with_custom_plan_and_custom_start_date(self):
         plan_tradicional = Plan.objects.create(nombre='Tradicional', precio_cop=120000, duracion_dias=90)
@@ -558,6 +617,49 @@ class DashboardApiTests(TestCase):
             url, data=json.dumps({'fecha_inicio': self.hoy.isoformat()}), content_type='application/json',
         )
         self.assertEqual(response.status_code, 200)
+
+    def test_voided_membership_cannot_be_frozen_or_date_corrected(self):
+        payment = registrar_pago(self.member, self.plan, 'efectivo')
+        membership = payment.membership
+        original_dates = (membership.fecha_inicio, membership.fecha_fin)
+        payment.anulado = True
+        payment.save(update_fields=['anulado'])
+        self.client.force_login(self.admin)
+
+        freeze_response = self.client.post(f'/api/memberships/{membership.id}/freeze/')
+        date_response = self.client.patch(
+            f'/api/memberships/{membership.id}/start-date/',
+            data=json.dumps({'fecha_inicio': (self.hoy + timedelta(days=1)).isoformat()}),
+            content_type='application/json',
+        )
+
+        self.assertEqual(freeze_response.status_code, 400)
+        self.assertEqual(date_response.status_code, 400)
+        membership.refresh_from_db()
+        self.assertEqual((membership.fecha_inicio, membership.fecha_fin), original_dates)
+        self.assertFalse(membership.congelada)
+
+    def test_free_membership_ends_on_start_day_and_cannot_be_changed(self):
+        free_plan = Plan.objects.create(nombre='Cortesía', precio_cop=0, duracion_dias=0)
+        payment = registrar_pago(self.member, free_plan, 'efectivo')
+        membership = payment.membership
+        self.assertEqual(membership.fecha_fin, membership.fecha_inicio)
+        self.assertEqual(payment.monto_cop, 0)
+        self.client.force_login(self.admin)
+
+        freeze_response = self.client.post(f'/api/memberships/{membership.id}/freeze/')
+        date_response = self.client.patch(
+            f'/api/memberships/{membership.id}/start-date/',
+            data=json.dumps({'fecha_inicio': (self.hoy + timedelta(days=1)).isoformat()}),
+            content_type='application/json',
+        )
+
+        self.assertEqual(freeze_response.status_code, 400)
+        self.assertEqual(date_response.status_code, 400)
+        membership.refresh_from_db()
+        self.assertEqual(membership.fecha_inicio, self.hoy)
+        self.assertEqual(membership.fecha_fin, self.hoy)
+        self.assertFalse(membership.congelada)
 
     def test_membership_changes_require_session_and_csrf(self):
         membership = registrar_pago(self.member, self.plan, 'efectivo').membership
