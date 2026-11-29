@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -11,6 +11,7 @@ from apps.members.models import Member
 from apps.plans.models import Plan
 
 
+@override_settings(MEMBER_PORTAL_ENABLED=True)
 class MemberPortalTests(TestCase):
     def setUp(self):
         User = get_user_model()
@@ -55,6 +56,14 @@ class MemberPortalTests(TestCase):
             'referencia': 'REF-001',
         }])
         self.assertIn('days', data['attendance'])
+
+    @override_settings(MEMBER_PORTAL_ENABLED=False)
+    def test_disabled_portal_blocks_login_existing_sessions_and_endpoint(self):
+        self.assertFalse(self.client.get('/api/auth/csrf/').json()['memberPortalEnabled'])
+        self.assertEqual(self.login().status_code, 403)
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.get('/api/auth/session/').status_code, 403)
+        self.assertEqual(self.client.get('/api/member/portal/').status_code, 403)
 
     def test_attendance_percentage_excludes_sundays_and_streak_starts_at_three(self):
         today = timezone.localdate()

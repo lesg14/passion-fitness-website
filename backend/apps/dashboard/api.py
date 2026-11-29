@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from collections.abc import Mapping
 from uuid import uuid4
 
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
 from django.contrib.auth.models import Group
 from django.contrib.auth.password_validation import validate_password
@@ -47,7 +48,7 @@ class IsMemberRole(BasePermission):
     def has_permission(self, request, view):
         member = getattr(request.user, 'member', None)
         return bool(
-            request.user and request.user.is_authenticated and request.user.is_active
+            settings.MEMBER_PORTAL_ENABLED and request.user and request.user.is_authenticated and request.user.is_active
             and member and not member.archivado
         )
 
@@ -229,7 +230,7 @@ class CsrfView(APIView):
 
     @method_decorator(ensure_csrf_cookie)
     def get(self, request):
-        return Response({'csrfToken': get_token(request)})
+        return Response({'csrfToken': get_token(request), 'memberPortalEnabled': settings.MEMBER_PORTAL_ENABLED})
 
 
 @method_decorator(csrf_protect, name='dispatch')
@@ -241,6 +242,9 @@ class LoginView(APIView):
         username = request.data.get('username', '').strip()
         password = request.data.get('password', '')
         requested_role = request.data.get('role') or 'staff'
+
+        if requested_role == 'member' and not settings.MEMBER_PORTAL_ENABLED:
+            return Response({'detail': 'El portal de miembros no está disponible.'}, status=status.HTTP_403_FORBIDDEN)
 
         User = get_user_model()
         auth_username = username
@@ -319,6 +323,8 @@ class SessionView(APIView):
             })
         member = getattr(request.user, 'member', None)
         if member and not request.user.is_staff and not request.user.is_superuser:
+            if not settings.MEMBER_PORTAL_ENABLED:
+                return Response({'detail': 'El portal de miembros no está disponible.'}, status=status.HTTP_403_FORBIDDEN)
             if member.archivado:
                 return Response({'detail': 'La cuenta del miembro está archivada.'}, status=status.HTTP_403_FORBIDDEN)
             return Response({
@@ -929,7 +935,7 @@ class PaymentCreateSerializer(serializers.Serializer):
     )
     plan_id = serializers.PrimaryKeyRelatedField(source='plan', queryset=Plan.objects.filter(activo=True))
     metodo = serializers.ChoiceField(choices=Payment.Metodo.choices)
-    monto_cop = serializers.IntegerField(min_value=1, required=False)
+    monto_cop = serializers.IntegerField(min_value=0, required=False)
     referencia = serializers.CharField(max_length=100, required=False, allow_blank=True)
     fecha_inicio = serializers.DateField(required=False, allow_null=True)
 
@@ -937,6 +943,11 @@ class PaymentCreateSerializer(serializers.Serializer):
         if value.es_pareja:
             raise serializers.ValidationError('Registra los planes de pareja con ambos participantes.')
         return value
+
+    def validate(self, attrs):
+        if attrs.get('monto_cop') == 0 and attrs['plan'].precio_cop != 0:
+            raise serializers.ValidationError({'monto_cop': 'El monto debe ser mayor que cero para este plan.'})
+        return attrs
 
     def create(self, validated_data):
         try:
@@ -1107,6 +1118,9 @@ class PaymentSerializer(serializers.ModelSerializer):
             'fecha',
             'referencia',
             'anulado',
+            'anulado_por_nombre',
+            'anulado_en',
+            'motivo_anulacion',
             'registrado_por_nombre',
         )
 
@@ -1167,6 +1181,10 @@ class PaymentListCreateView(generics.ListCreateAPIView):
         }, status=status.HTTP_201_CREATED)
 
 
+class PaymentVoidSerializer(serializers.Serializer):
+    motivo = serializers.CharField(max_length=500, allow_blank=False)
+
+
 class PaymentVoidView(APIView):
     permission_classes = [IsAdminRole]
 
@@ -1177,9 +1195,20 @@ class PaymentVoidView(APIView):
         if membership.es_pareja:
             raise serializers.ValidationError({'detail': 'No se pueden anular pagos de planes de pareja.'})
         payment = get_object_or_404(Payment.objects.select_for_update(), pk=pk)
+        if payment.anulado:
+            raise serializers.ValidationError({'detail': 'Este pago ya fue anulado.'})
+        serializer = PaymentVoidSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         payment.anulado = True
-        payment.save(update_fields=['anulado'])
-        return Response({'id': payment.id, 'anulado': True})
+        payment.anulado_por = request.user
+        payment.anulado_por_nombre = request.user.get_username()
+        payment.anulado_en = timezone.now()
+        payment.motivo_anulacion = serializer.validated_data['motivo']
+        payment.save(update_fields=['anulado', 'anulado_por', 'anulado_por_nombre', 'anulado_en', 'motivo_anulacion'])
+        return Response({
+            'id': payment.id, 'anulado': True, 'anulado_por_nombre': payment.anulado_por_nombre,
+            'anulado_en': payment.anulado_en, 'motivo_anulacion': payment.motivo_anulacion,
+        })
 
 
 class MembershipStartDateSerializer(serializers.Serializer):
@@ -1255,6 +1284,10 @@ class MembershipStartDateView(APIView):
             raise serializers.ValidationError({'detail': 'No se puede corregir una membresía con un pago anulado.'})
         if membership.plan.precio_cop == 0:
             raise serializers.ValidationError({'detail': 'No se pueden corregir membresías gratuitas.'})
+        if membership.fecha_inicio != timezone.localdate():
+            raise serializers.ValidationError(
+                {'detail': 'Solo se puede corregir una membresía cuya fecha de inicio sea hoy.'}
+            )
         serializer = MembershipStartDateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         start_date = serializer.validated_data['fecha_inicio']

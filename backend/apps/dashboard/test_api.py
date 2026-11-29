@@ -604,6 +604,14 @@ class DashboardApiTests(TestCase):
         entry = next(p for p in self.client.get('/api/payments/').json() if p['id'] == payment.id)
         self.assertEqual(entry['fecha_inicio'], new_start.isoformat())
         self.assertEqual(entry['fecha_fin'], membership.fecha_fin.isoformat())
+        response = self.client.patch(
+            f'/api/memberships/{membership.id}/start-date/',
+            data=json.dumps({'fecha_inicio': old_start.isoformat()}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 400)
+        membership.refresh_from_db()
+        self.assertEqual(membership.fecha_inicio, new_start)
         self.client.force_login(self.admin)
         self.assertEqual(self.client.post(f'/api/memberships/{membership.id}/freeze/').status_code, 400)
 
@@ -630,6 +638,25 @@ class DashboardApiTests(TestCase):
             url, data=json.dumps({'fecha_inicio': self.hoy.isoformat()}), content_type='application/json',
         )
         self.assertEqual(response.status_code, 200)
+
+    def test_correct_start_rejects_memberships_starting_before_or_after_today(self):
+        payment = registrar_pago(self.member, self.plan, 'efectivo')
+        membership = payment.membership
+        url = f'/api/memberships/{membership.id}/start-date/'
+        for user in (self.staff, self.admin):
+            self.client.force_login(user)
+            for offset in (-1, 1):
+                with self.subTest(user=user.username, offset=offset):
+                    start = self.hoy + timedelta(days=offset)
+                    end = start + timedelta(days=29)
+                    Membership.objects.filter(pk=membership.pk).update(fecha_inicio=start, fecha_fin=end)
+                    response = self.client.patch(
+                        url, data=json.dumps({'fecha_inicio': self.hoy.isoformat()}),
+                        content_type='application/json',
+                    )
+                    self.assertEqual(response.status_code, 400)
+                    membership.refresh_from_db()
+                    self.assertEqual((membership.fecha_inicio, membership.fecha_fin), (start, end))
 
     def test_voided_membership_cannot_be_frozen_or_date_corrected(self):
         payment = registrar_pago(self.member, self.plan, 'efectivo')
@@ -673,6 +700,35 @@ class DashboardApiTests(TestCase):
         self.assertEqual(membership.fecha_inicio, self.hoy)
         self.assertEqual(membership.fecha_fin, self.hoy)
         self.assertFalse(membership.congelada)
+
+    def test_create_and_renew_with_free_plan_through_api(self):
+        self.client.force_login(self.admin)
+        response = self.client.post('/api/plans/', data=json.dumps({
+            'nombre': 'Cortesía', 'precio_cop': 0, 'duracion_dias': 0,
+        }), content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        plan_id = response.json()['id']
+        self.client.force_login(self.staff)
+        response = self.client.post('/api/members/', data=json.dumps({
+            'nombres': 'Luis', 'apellidos': 'Prueba', 'tipo_documento': 'CC',
+            'numero_documento': '99999999', 'acepta_datos': True,
+            'plan_id': plan_id, 'metodo': 'efectivo',
+        }), content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        payment = Payment.objects.get(member__numero_documento='99999999')
+        self.assertEqual(payment.monto_cop, 0)
+        self.assertEqual(payment.membership.fecha_inicio, payment.membership.fecha_fin)
+        response = self.client.post('/api/payments/', data=json.dumps({
+            'member_id': self.member.id, 'plan_id': plan_id, 'metodo': 'efectivo', 'monto_cop': 0,
+        }), content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()['monto_cop'], 0)
+        self.assertEqual(response.json()['membresia']['fecha_inicio'], response.json()['membresia']['fecha_fin'])
+        response = self.client.post('/api/payments/', data=json.dumps({
+            'member_id': self.member.id, 'plan_id': self.plan.id, 'metodo': 'efectivo', 'monto_cop': 0,
+        }), content_type='application/json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('monto_cop', response.json())
 
     def test_membership_changes_require_session_and_csrf(self):
         membership = registrar_pago(self.member, self.plan, 'efectivo').membership
@@ -930,17 +986,57 @@ class DashboardApiTests(TestCase):
 
         # Admin can void payment
         self.client.force_login(self.admin)
-        resp = self.client.post(f'/api/payments/{payment.id}/void/', HTTP_X_CSRFTOKEN=token)
+        resp = self.client.post(f'/api/payments/{payment.id}/void/', {'motivo': 'Registro incorrecto'}, HTTP_X_CSRFTOKEN=token)
         self.assertEqual(resp.status_code, 200)
         payment.refresh_from_db()
         self.assertTrue(payment.anulado)
+        self.assertEqual(payment.anulado_por, self.admin)
+        self.assertEqual(payment.anulado_por_nombre, self.admin.username)
+        self.assertIsNotNone(payment.anulado_en)
+        self.assertEqual(payment.motivo_anulacion, 'Registro incorrecto')
+        entry = self.client.get('/api/payments/').json()[0]
+        self.assertEqual(entry['motivo_anulacion'], 'Registro incorrecto')
+        self.assertEqual(entry['anulado_por_nombre'], self.admin.username)
+        self.assertIsNotNone(entry['anulado_en'])
+        original_time = payment.anulado_en
+        response = self.client.post(f'/api/payments/{payment.id}/void/', {'motivo': 'Otro motivo'})
+        self.assertEqual(response.status_code, 400)
+        payment.refresh_from_db()
+        self.assertEqual(payment.motivo_anulacion, 'Registro incorrecto')
+        self.assertEqual(payment.anulado_en, original_time)
+
+    def test_void_requires_a_nonblank_reason_and_keeps_old_voids_unchanged(self):
+        payment = registrar_pago(self.member, self.plan, 'efectivo')
+        self.client.force_login(self.admin)
+        for data in ({}, {'motivo': '   '}, {'motivo': 'x' * 501}):
+            with self.subTest(data=data):
+                self.assertEqual(self.client.post(f'/api/payments/{payment.id}/void/', data).status_code, 400)
+                payment.refresh_from_db()
+                self.assertFalse(payment.anulado)
+        payment.anulado = True
+        payment.save(update_fields=['anulado'])
+        self.assertEqual(self.client.post(f'/api/payments/{payment.id}/void/', {'motivo': 'Nuevo'}).status_code, 400)
+        payment.refresh_from_db()
+        self.assertIsNone(payment.anulado_en)
+        self.assertEqual(payment.motivo_anulacion, '')
+
+    def test_void_actor_snapshot_survives_user_deletion(self):
+        payment = registrar_pago(self.member, self.plan, 'efectivo')
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(f'/api/payments/{payment.id}/void/', {'motivo': 'Error'}).status_code, 200)
+        username = self.admin.username
+        self.admin.delete()
+        payment.refresh_from_db()
+        self.assertIsNone(payment.anulado_por)
+        self.assertEqual(payment.anulado_por_nombre, username)
+        self.assertEqual(payment.motivo_anulacion, 'Error')
 
     def test_voided_payment_disables_membership_and_preserves_audit(self):
         payment = registrar_pago(self.member, self.plan, 'efectivo')
         membership = payment.membership
         old_dates = (membership.fecha_inicio, membership.fecha_fin)
         self.client.force_login(self.admin)
-        self.assertEqual(self.client.post(f'/api/payments/{payment.id}/void/').status_code, 200)
+        self.assertEqual(self.client.post(f'/api/payments/{payment.id}/void/', {'motivo': 'Error'}).status_code, 200)
         membership.refresh_from_db()
         self.assertEqual((membership.fecha_inicio, membership.fecha_fin), old_dates)
         self.assertFalse(membership.esta_vigente)
@@ -980,7 +1076,7 @@ class DashboardApiTests(TestCase):
         renewal = registrar_pago(self.member, self.plan, 'nequi')
         dates = (renewal.membership.fecha_inicio, renewal.membership.fecha_fin)
         self.client.force_login(self.admin)
-        self.assertEqual(self.client.post(f'/api/payments/{initial.id}/void/').status_code, 200)
+        self.assertEqual(self.client.post(f'/api/payments/{initial.id}/void/', {'motivo': 'Error'}).status_code, 200)
         renewal.membership.refresh_from_db()
         self.assertEqual((renewal.membership.fecha_inicio, renewal.membership.fecha_fin), dates)
         self.assertEqual(self.client.get('/api/members/').json()[0]['estado'], 'Próxima')
@@ -993,7 +1089,7 @@ class DashboardApiTests(TestCase):
         active = registrar_pago(self.member, self.plan, 'efectivo')
         future = registrar_pago(self.member, self.plan, 'nequi')
         self.client.force_login(self.admin)
-        self.assertEqual(self.client.post(f'/api/payments/{future.id}/void/').status_code, 200)
+        self.assertEqual(self.client.post(f'/api/payments/{future.id}/void/', {'motivo': 'Error'}).status_code, 200)
         member_data = self.client.get('/api/members/').json()[0]
         self.assertEqual(member_data['fecha_fin'], active.membership.fecha_fin.isoformat())
         self.assertEqual(member_data['estado'], 'Activo')
