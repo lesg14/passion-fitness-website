@@ -36,7 +36,7 @@ React consume la API REST de Django mediante sesiones autenticadas. El acceso al
 ## Roles y permisos
 
 El sistema diferencia dos perfiles de acceso:
-- **Staff / Recepción (`is_staff`)**: Registrar nuevos miembros, renovar membresías/pagos, consultar el dashboard y estadísticas, buscar y filtrar miembros.
+- **Staff / Recepción (`is_staff`)**: Registrar nuevos miembros, renovar membresías/pagos, modificar datos y documentos de miembros no archivados, consultar el dashboard y estadísticas, y buscar y filtrar miembros.
 - **Administrador (`is_superuser`)**: Control total del sistema. Además de las funciones de recepción, puede crear y editar planes (precios y vigencias), pausar/desactivar planes, editar información de miembros, archivar/restaurar miembros y anular pagos erróneos.
 
 En el resumen de recepción se muestran las membresías que vencen hoy o en los próximos tres días, siempre que el miembro no tenga una membresía operativa con vencimiento posterior. Cada aviso permite abrir la renovación directamente. La gráfica de planes populares permanece visible; el indicador y la gráfica de ingresos solo se muestran en el resumen del administrador. Esta separación es visual: la API del dashboard y el historial de pagos conservan sus permisos actuales.
@@ -142,6 +142,16 @@ La importación histórica desde Excel aún está pendiente. El archivo debe rev
 
 ## Preparación para producción V1
 
+El código incluye controles de roles, auditoría de anulaciones y soporte para caché Redis, pero su presencia no acredita que estén configurados ni verificados en producción. El portal de miembros permanece fuera de V1.
+
+Antes de habilitar el servicio:
+
+- Elegir proveedor y configurar dominio, HTTPS, proxy, servidor WSGI, PostgreSQL, secretos y Redis compartido. Verificar la configuración real con `manage.py check --deploy`.
+- Respaldar y probar la restauración de la base; comprobar duplicados, ejecutar las migraciones de forma controlada y conciliar miembros, membresías y pagos. Definir la importación si se requiere el histórico de Excel.
+- Incorporar controles de tasa para el inicio de sesión y revisar los permisos de Django Admin antes de exponerlo. Aunque la anulación y su auditoría son de solo lectura allí, el admin permite editar otros datos de pagos y fechas de membresías individuales fuera del flujo de la API; restringe su acceso y define cómo preservar la integridad financiera.
+- Programar monitoreo, copias, pruebas de restauración y purga de bitácora; revisar con asesoría legal el consentimiento, la asistencia y la retención de datos.
+- Probar en el entorno de destino los permisos, registro, renovaciones, cortesías, anulaciones, ingresos y el kiosco. La apertura física sigue simulada y no hay operación sin conexión; confirmar si son necesarias para el lanzamiento.
+
 Una opción es un servidor Linux administrado con proxy inverso, Django detrás de un servidor WSGI, PostgreSQL y Redis en red privada. Otra es una plataforma administrada como [Render](https://render.com/docs/deploy-django), con PostgreSQL y [Key Value compatible con Redis](https://render.com/docs/key-value). Elige por costo total, soporte, ubicación, copias de seguridad y conectividad. Este repositorio aún no incluye manifiesto de despliegue ni servidor WSGI de producción configurado: la guía del proveedor requiere adaptación, no basta con copiar sus comandos.
 
 1. Construye el frontend con `npm ci` y `npm run build` en `frontend`. Instala las dependencias de `backend/requirements.txt` y agrega un servidor WSGI apropiado para el entorno, por ejemplo Gunicorn en Linux. No uses `runserver` en producción.
@@ -162,7 +172,7 @@ En un entorno de prueba, inicia sesión en `/acceso` desde el dispositivo final;
 
 ## API
 
-Todos los endpoints requieren sesión autenticada (`is_staff`). Las operaciones marcadas con `(Admin)` requieren permisos de superusuario (`is_superuser`). React gestiona automáticamente el token CSRF.
+Los endpoints operativos de la tabla requieren sesión de recepción o administración, salvo los marcados como públicos. Las operaciones marcadas con `(Admin)` requieren permisos de superusuario (`is_superuser`). La cuenta de puerta usa los endpoints de acceso y no es `is_staff`. React gestiona automáticamente el token CSRF.
 
 | Método | Ruta | Permiso | Uso |
 | --- | --- | --- | --- |
@@ -201,7 +211,7 @@ El campo `user_id` vincula opcionalmente al miembro con una cuenta de Django par
 
 En **Historial de Pagos**, se puede corregir el inicio de una membresía individual solo si su fecha de inicio actual es hoy en Colombia. Si se cambia a otro día, no podrá corregirse de nuevo salvo cuando esa fecha coincida con el día actual. El administrador también puede congelar una membresía si está vigente, no se ha congelado antes, no tiene pagos anulados y su plan no es gratuito. La corrección tampoco está disponible para pagos anulados o planes gratuitos, y conserva los cinco días adicionales si ya se aplicaron. Ninguna de estas operaciones crea pagos ni modifica los ingresos u otras membresías; revisa posibles solapamientos con renovaciones existentes.
 
-Los planes admiten precio y duración de cero para días de cortesía. Una membresía de duración cero termina el mismo día en que inicia y no se puede congelar ni corregir.
+Los planes admiten precio y duración de cero para días de cortesía. Una membresía de duración cero termina el mismo día en que inicia. Las membresías asociadas a planes gratuitos no se pueden congelar ni corregir, independientemente de su duración.
 
 Los planes marcados como **pareja** requieren dos personas distintas, existentes o nuevas, con una fecha de inicio común. El precio del plan se cobra a cada persona por separado, con un pago y una membresía independiente. Si alguna tiene una membresía vigente o programada, la fecha común debe ser posterior al vencimiento más lejano de ambas. Cada una puede congelarse por separado. Sus pagos no pueden anularse ni corregirse sus fechas de inicio; esta restricción también aplica a las membresías históricas del plan existente llamado «Pareja». Los pagos ya anulados conservan su estado. Cada inscripción vincula a los dos participantes solo para ese período; en renovaciones pueden escoger otro compañero.
 
