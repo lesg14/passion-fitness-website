@@ -1,0 +1,41 @@
+Vercel Web Analytics Installation Complete
+
+Successfully installed and configured Vercel Web Analytics for this React + Vite project.
+
+## Changes Made:
+
+### 1. Package Installation
+- Installed `@vercel/analytics` v2.0.1 package via npm
+- Updated `package.json` to include the new dependency
+- Updated `package-lock.json` with the latest dependency resolution
+
+### 2. Analytics Integration
+- Modified `src/main.jsx` to import the Analytics component from '@vercel/analytics/react'
+- Added `<Analytics />` component inside the React.StrictMode wrapper
+- The Analytics component is now included for both the main app and the access kiosk views
+
+### 3. Implementation Details
+Following the official Vercel documentation for React applications, the Analytics component was added to the root of the application in main.jsx. This ensures that analytics tracking is active across all routes and components in the application.
+
+The implementation preserves the existing code structure, including:
+- The conditional rendering logic for the kiosk vs. main app
+- React.StrictMode wrapper
+- All existing imports and functionality
+
+### 4. Verification
+- Build completed successfully with no errors
+- All changes are minimal and focused on analytics integration
+- No existing functionality was affected
+
+## Next Steps (Post-Deployment):
+
+After deploying this application to Vercel:
+1. Navigate to your project's Analytics section in the Vercel dashboard
+2. Click the "Enable" button to activate analytics tracking
+3. Deploy the application using `vercel deploy`
+4. Verify analytics is working by checking the browser Network tab for requests to `/_vercel/insights/*`
+
+## Files Modified:
+- frontend/package.json (added @vercel/analytics dependency)
+- frontend/package-lock.json (updated with new dependencies)
+- frontend/src/main.jsx (added Analytics component import and usage)
