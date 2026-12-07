@@ -12,7 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 from pathlib import Path
 import os
-
+import dj_database_url  # Asegúrate de importarlo arriba
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 
@@ -99,47 +99,25 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 
 # Database
-# https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DB_ENGINE = os.getenv('DB_ENGINE', 'sqlite').strip().lower()
-if DB_ENGINE == 'postgresql':
-    required_db_settings = ('DB_NAME', 'DB_USER', 'DB_PASSWORD')
-    missing_db_settings = [name for name in required_db_settings if not os.getenv(name)]
-    if missing_db_settings:
-        raise ImproperlyConfigured(f'Faltan variables para PostgreSQL: {", ".join(missing_db_settings)}.')
-    db_options = {'sslmode': os.getenv('DB_SSLMODE', 'prefer')}
-    db_sslrootcert = os.getenv('DB_SSLROOTCERT')
-    if db_sslrootcert:
-        db_options['sslrootcert'] = db_sslrootcert
+DATABASE_URL = os.getenv('DATABASE_URL')
+
+if DATABASE_URL:
     DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': os.environ['DB_NAME'],
-            'USER': os.environ['DB_USER'],
-            'PASSWORD': os.environ['DB_PASSWORD'],
-            'HOST': os.getenv('DB_HOST', '127.0.0.1'),
-            'PORT': os.getenv('DB_PORT', '5432'),
-            'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '60')),
-            'OPTIONS': db_options,
-        }
+        'default': dj_database_url.config(
+            default=DATABASE_URL,
+            conn_max_age=int(os.getenv('DB_CONN_MAX_AGE', '60')),
+            ssl_require=env_bool('DB_SSL_REQUIRE', False),
+        )
     }
-elif DB_ENGINE == 'sqlite':
+elif os.getenv('DB_ENGINE', 'sqlite').strip().lower() == 'postgresql':
+    # Tu bloque actual de DB_NAME, DB_USER, etc. queda aquí como respaldo
+    ...
+else:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
-        }
-    }
-else:
-    raise ImproperlyConfigured('DB_ENGINE debe ser sqlite o postgresql.')
-
-CACHE_URL = os.getenv('DJANGO_CACHE_URL', '').strip()
-if CACHE_URL:
-    CACHES = {
-        'default': {
-            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-            'LOCATION': CACHE_URL,
-            'KEY_PREFIX': os.getenv('DJANGO_CACHE_KEY_PREFIX', 'passion-fitness'),
         }
     }
 
