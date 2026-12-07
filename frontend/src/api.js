@@ -1,4 +1,5 @@
-const apiBase = import.meta.env.VITE_API_BASE_URL || '';
+const rawApiBase = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '';
+const apiBase = rawApiBase.replace(/\/$/, '');
 let csrfToken = '';
 
 function formatErrors(value) {
@@ -28,7 +29,7 @@ export function setCsrfToken(token) {
 }
 
 export async function fetchCsrfToken() {
-  const response = await fetch(`${apiBase}/api/auth/csrf/`, { credentials: 'same-origin' });
+  const response = await fetch(`${apiBase}/api/auth/csrf/`, { credentials: 'include' });
   const data = await response.json();
   if (data?.csrfToken) {
     csrfToken = data.csrfToken;
@@ -41,8 +42,8 @@ export async function apiRequest(path, options = {}) {
   const headers = { Accept: 'application/json', ...options.headers };
 
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    // Tomamos siempre el token más reciente de la cookie o de memoria
-    let token = getCookie('csrftoken') || csrfToken;
+    // Priorizamos csrfToken en memoria (necesario cuando frontend y backend están en distintos dominios)
+    let token = csrfToken || getCookie('csrftoken');
     if (!token) {
       token = await fetchCsrfToken();
     }
@@ -55,7 +56,7 @@ export async function apiRequest(path, options = {}) {
     ...options,
     method,
     headers,
-    credentials: 'same-origin',
+    credentials: 'include',
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
 
@@ -70,7 +71,7 @@ export async function apiRequest(path, options = {}) {
       data?.detail ||
       formatErrors(data);
 
-    // Si falló por CSRF (por ejemplo cookie desfasada tras rotación de login), refrescamos y reintentamos 1 vez
+    // Si falló por CSRF (por ejemplo token desfasado tras rotación de login), refrescamos y reintentamos 1 vez
     if (
       response.status === 403 &&
       typeof detail === 'string' &&
