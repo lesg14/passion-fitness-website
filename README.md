@@ -1,53 +1,349 @@
 # Passion Fitness
 
-Control de membresías y pagos del gimnasio. Django gestiona el backend y React/Vite el frontend.
+Sistema integral de control de membresías, pagos y acceso para gimnasios. Combina un **backend Django** robusto con una **API REST** y un **frontend React/Vite** moderno.
 
-## Estructura
+## 📑 Tabla de Contenidos
+
+1. [Visión General](#visión-general)
+2. [Stack Tecnológico](#stack-tecnológico)
+3. [Estructura del Proyecto](#estructura-del-proyecto)
+4. [Decisiones de Arquitectura](#decisiones-de-arquitectura)
+5. [Capacidades del Sistema](#capacidades-del-sistema)
+6. [Restricciones y Limitaciones](#restricciones-y-limitaciones)
+7. [Flujo Arquitectónico](#flujo-arquitectónico)
+8. [Puesta en Marcha](#puesta-en-marcha-windows)
+9. [Gestión de Personal](#gestión-de-personal)
+10. [Kiosco de Acceso](#kiosco-de-acceso-acceso)
+11. [Portal de Miembros](#portal-de-miembros-futuro---v2)
+12. [Base de Datos](#base-de-datos)
+13. [Preparación para Producción](#preparación-para-producción-v1)
+14. [API REST](#api)
+15. [Testing](#testing)
+
+---
+
+## Visión General
+
+Passion Fitness es una solución empresarial para gestionar:
+- 👥 **Miembros**: Registro, perfiles, documentación (Habeas Data)
+- 💳 **Membresías y Pagos**: Seguimiento completo con auditoría e integridad
+- 📊 **Dashboard**: Métricas de ingresos, planes y estado de miembros
+- 🚪 **Control de Acceso**: Kiosco con verificación de vigencia en tiempo real
+- 📱 **Portal de Miembros** (futuro): Consulta de estado, racha y asistencia
+
+---
+
+## Stack Tecnológico
+
+### Backend
+| Tecnología | Versión | Uso |
+|------------|---------|-----|
+| **Python** | 3.x | Lenguaje base |
+| **Django** | 5.1.x | Framework web y ORM |
+| **Django REST Framework** | 3.16.x | API REST autenticada |
+| **PostgreSQL** | 18+ | Base de datos en producción |
+| **Redis** | 5–8 | Caché y límites de tasa distribuidos |
+| **SQLite** | Built-in | Desarrollo local |
+| **psycopg** | 3.2.x | Driver PostgreSQL para Python |
+| **python-dotenv** | 1.0.x | Gestión de variables de entorno |
+
+### Frontend
+| Tecnología | Versión | Uso |
+|------------|---------|-----|
+| **React** | 18.3.1 | Framework UI |
+| **Vite** | 8.3.4 | Build tool y dev server |
+| **Recharts** | 3.10.1 | Gráficos interactivos |
+| **Lucide React** | 0.468.0 | Iconografía |
+| **JavaScript (ES Modules)** | — | Lenguaje frontend |
+
+### DevOps & Infraestructura
+| Componente | Versión | Uso |
+|-----------|---------|-----|
+| **Git** | — | Control de versiones |
+| **Python venv** | Built-in | Entorno virtual aislado |
+| **npm** | Latest | Gestor de dependencias frontend |
+
+---
+
+## Estructura del Proyecto
 
 ```
 passion-fitness-website/
-├── backend/                 # Django: lógica, modelos, API y admin
-│   ├── manage.py
-│   ├── requirements.txt
-│   ├── config/              # settings, urls, wsgi
-│   └── apps/
-│       ├── members/         # miembros (documento CO, Habeas Data, user opcional)
-│       ├── plans/           # planes de membresía (COP)
-│       ├── billing/         # membresías y pagos (registrar_pago)
-│       ├── access/          # asistencia, bitácora y check-in del kiosco
-│       └── dashboard/       # estadísticas y API REST
-├── frontend/                # Aplicación React/Vite
-│   ├── index.html           # Entrada de Vite
-│   ├── package.json         # Dependencias y comandos del frontend
-│   ├── package-lock.json    # Versiones fijadas de dependencias
-│   ├── vite.config.js       # Configuración de Vite y proxy
-│   └── src/                 # Interfaz React y recursos
+├── backend/                       # Backend Django
+│   ├── manage.py                  # CLI de Django
+│   ├── requirements.txt           # Dependencias Python
+│   ├── db.sqlite3                 # BD local (desarrollo)
+│   ├── config/                    # Configuración Django
+│   │   ├── settings.py            # Configuración general, BD, auth, cache
+│   │   ├── urls.py                # Enrutamiento principal
+│   │   ├── wsgi.py                # WSGI para producción
+│   │   └── asgi.py                # ASGI (futuro)
+│   └── apps/                      # Aplicaciones por dominio
+│       ├── members/               # Miembros, documentación, Habeas Data
+│       ├── plans/                 # Planes de membresía
+│       ├── billing/               # Membresías, pagos, transacciones atómicas
+│       ├── access/                # Kiosco, asistencia, bitácora de acceso
+│       ├── dashboard/             # API REST, estadísticas, panel
+│       └── admin/                 # Administración Django (built-in)
+├── frontend/                      # Frontend React/Vite
+│   ├── package.json               # Scripts y dependencias npm
+│   ├── vite.config.js             # Configuración Vite y proxy a Django
+│   ├── index.html                 # Punto de entrada HTML
+│   └── src/
+│       ├── main.jsx               # Bootstrap React
+│       ├── App.jsx                # Enrutamiento principal
+│       ├── api.js                 # Cliente HTTP (sesiones, CSRF)
+│       ├── memberSearch.js        # Búsqueda y filtrado de miembros
+│       ├── AccessKiosk.jsx        # Pantalla del kiosco de entrada
+│       ├── Dashboard.jsx          # Panel de staff/admin
+│       ├── MemberPortal.jsx       # Portal de miembros (futuro)
+│       ├── DoorAccountManagement.jsx # Gestión de cuentas de puerta
+│       ├── StaffManagement.jsx    # Gestión de personal (recepción)
+│       ├── RevenueChart.jsx       # Gráfico de ingresos
+│       ├── MemberStatusChart.jsx  # Gráfico de estados de miembros
+│       ├── PlansChart.jsx         # Distribución de planes
+│       ├── styles.css             # Estilos globales
+│       └── passion-fitness-logo.png
+│
 ├── docs/
-│   └── adr/                 # Decisiones de arquitectura
-├── .env.example             # Ejemplo de variables de entorno
+│   └── adr/                       # Architecture Decision Records
+│       ├── 0001-monolito-django.md
+│       ├── 0002-apps-por-dominio.md
+│       ├── 0003-renderizado-con-plantillas-django.md
+│       ├── 0004-sqlite.md
+│       ├── 0005-autenticacion-y-administracion.md
+│       ├── 0006-integridad-y-trazabilidad-de-pagos.md
+│       ├── 0007-dominio-colombia.md
+│       ├── 0008-papel-de-react-vite.md
+│       ├── 0009-api-rest-sesion.md
+│       ├── 0010-postgresql-operacion.md
+│       └── README.md
+│
+├── .env.example                   # Template de variables de entorno
 ├── .gitignore
-├── AGENTS.md                # Reglas de negocio para agentes
-├── ASUNCIONES.md            # Supuestos y decisiones pendientes
+├── AGENTS.md                      # Reglas de negocio para agentes IA
+├── ASUNCIONES.md                  # Supuestos y decisiones pendientes
 └── README.md
 ```
 
-React consume la API REST de Django mediante sesiones autenticadas. El acceso al dashboard está limitado a cuentas staff; las solicitudes de escritura usan protección CSRF. En desarrollo, Vite envía `/api` y `/admin` al servidor Django. En producción, configura un proxy inverso para exponer ambos bajo el mismo origen y ajusta `CSRF_TRUSTED_ORIGINS`.
+---
 
-## Roles y permisos
+## Decisiones de Arquitectura
 
-El sistema diferencia dos perfiles de acceso:
-- **Staff / Recepción (`is_staff`)**: Registrar nuevos miembros, renovar membresías/pagos, modificar datos y documentos de miembros no archivados, consultar el dashboard y estadísticas, y buscar y filtrar miembros.
-- **Administrador (`is_superuser`)**: Control total del sistema. Además de las funciones de recepción, puede crear y editar planes (precios y vigencias), pausar/desactivar planes, editar información de miembros, archivar/restaurar miembros y anular pagos erróneos.
+El proyecto está guiado por decisiones arquitectónicas documentadas en [`docs/adr/`](docs/adr/README.md):
 
-En el resumen de recepción se muestran las membresías que vencen hoy o en los próximos tres días, siempre que el miembro no tenga una membresía operativa con vencimiento posterior. Cada aviso permite abrir la renovación directamente. La gráfica de planes populares permanece visible; el indicador y la gráfica de ingresos solo se muestran en el resumen del administrador. Esta separación es visual: la API del dashboard y el historial de pagos conservan sus permisos actuales.
+### Core Architecture
+- **[ADR-0001](docs/adr/0001-monolito-django.md)**: Monolito Django con ORM integrado, sin microservicios
+- **[ADR-0002](docs/adr/0002-apps-por-dominio.md)**: Aplicaciones organizadas por dominio de negocio (`members`, `billing`, `access`, etc.)
+- **[ADR-0005](docs/adr/0005-autenticacion-y-administracion.md)**: Autenticación Django nativa con roles (`is_staff`, `is_superuser`)
 
-En el panel principal, **Registrar pago** permite a recepción y administración buscar un miembro no archivado y abrir su formulario de cobro o renovación. Al seleccionar un plan de pareja se abre el formulario de inscripción para las dos personas.
+### Datos y Persistencia
+- **[ADR-0004](docs/adr/0004-sqlite.md)**: SQLite para desarrollo; PostgreSQL en producción
+- **[ADR-0006](docs/adr/0006-integridad-y-trazabilidad-de-pagos.md)**: Transacciones atómicas, auditoría e integridad en pagos
+- **[ADR-0010](docs/adr/0010-postgresql-operacion.md)**: PostgreSQL 18+ para operación, con soporte para caché Redis
 
-## Decisiones de arquitectura
+### Localización
+- **[ADR-0007](docs/adr/0007-dominio-colombia.md)**: Zona horaria Colombia (`America/Bogota`), documentación local, cumplimiento legal
 
-El registro de decisiones arquitectónicas está en [`docs/adr/`](docs/adr/README.md).
+### Frontend
+- **[ADR-0008](docs/adr/0008-papel-de-react-vite.md)**: React/Vite como dashboard interactivo (reemplaza templates Django en ADR-0003)
+- **[ADR-0009](docs/adr/0009-api-rest-sesion.md)**: API REST con autenticación por sesión y protección CSRF
 
-## Puesta en marcha (Windows)
+---
+
+## Capacidades del Sistema
+
+### Gestión de Miembros
+✅ Registro de miembros con validación de documento (CC, CE, TI, PAS)  
+✅ Consentimiento Habeas Data (Ley 1581 de 2012, obligatorio)  
+✅ Búsqueda avanzada por nombre, documento, email  
+✅ Archivo lógico de miembros (conserva historial)  
+✅ Seguimiento de cambios de documento con auditoría  
+✅ Datos de contacto editables (teléfono, email, fecha de nacimiento)  
+
+### Planes y Membresías
+✅ Crear y editar planes con precio y duración configurable  
+✅ Planes de pareja (dos personas, precio por persona)  
+✅ Planes gratuitos (duración cero, cortesías)  
+✅ Desactivación lógica de planes (preserva membresías existentes)  
+✅ Encadenamiento automático de membresías (inician después del vencimiento)  
+✅ Congelación de membresías (5 días adicionales, una sola vez)  
+✅ Corrección de fecha de inicio (desplaza fin, conserva duración)  
+✅ Cálculo dinámico de estado (vence hoy, mañana, 2 días, 3 días, activo, próximo, vencido)  
+
+### Pagos y Renovaciones
+✅ Registro de pagos con 5 métodos (efectivo, Nequi, Daviplata, transferencia, tarjeta)  
+✅ Renovación de membresías con encadenamiento automático  
+✅ Inscripción de parejas (dos pagos, dos membresías, transacción atómica)  
+✅ Anulación de pagos con auditoría completa (motivo, usuario, fecha/hora)  
+✅ Exclusión de pagos anulados de ingresos y métricas  
+✅ Historial inmutable de pagos (no se eliminan, solo se anulan)  
+
+### Dashboard y Reportes
+✅ Métricas en tiempo real: miembros activos, próximos, vencidos, por vencer  
+✅ Gráfico de ingresos históricos (últimos 1–12 meses)  
+✅ Distribución de planes activos  
+✅ Alertas de renovación (3, 7 días, hoy, mañana)  
+✅ Búsqueda en historial de pagos por nombre, documento, plan, referencia  
+
+### Kiosco de Acceso
+✅ Check-in por documento (1–10 dígitos)  
+✅ Verificación de vigencia en tiempo real  
+✅ Respuestas codificadas por color (verde, naranja, rojo)  
+✅ Bitácora de acceso (12 meses)  
+✅ Límites de tasa (10 intentos/min, bloqueo por 5 inválidos)  
+✅ Ingreso manual desde recepción (sin crear pagos)  
+✅ Asistencia diaria automática (un registro por miembro/día)  
+
+### Portal de Miembros (Futuro, V2)
+⏳ Inicio de sesión por miembro no archivado  
+⏳ Consulta de plan vigente y días restantes  
+⏳ Calendario de asistencia mensual  
+⏳ Racha de asistencia (días consecutivos operativos)  
+⏳ Historial de pagos (solo lectura)  
+⏳ Alertas de renovación si está próximo a vencer  
+
+### Gestión de Personal
+✅ Crear cuentas de recepción con permisos limitados  
+✅ Crear cuentas de puerta (kiosco, sin staff)  
+✅ Cambio de contraseña con invalidación de sesiones  
+✅ Desactivación de cuentas (conserva historial)  
+✅ Restablecimiento de contraseña por administrador  
+
+---
+
+## Restricciones y Limitaciones
+
+### Restricciones de Negocio
+❌ **Documento único**: No se puede registrar dos miembros con el mismo número de documento  
+❌ **Membresías sin solapamiento**: Un miembro no puede tener dos membresías operativas simultáneas  
+❌ **Pago anulado → membresía inactiva**: La anulación no es reversible (requiere BD directa)  
+❌ **Pago ↔ Membresía 1:1**: Cada pago crea exactamente una membresía; no hay pagos huérfanos  
+❌ **Transacción atómica**: Si falla crear la membresía, el pago no se registra  
+❌ **Miembro no archivado**: No se pueden crear pagos ni renovaciones si está archivado  
+❌ **Plan activo**: Solo se pueden crear membresías con planes activos (recepción no ve inactivos)  
+❌ **Congelación una sola vez**: Una membresía solo se puede congelar si no fue congelada antes  
+❌ **Corrección solo hoy**: Solo se puede corregir la fecha de inicio si es el día actual en Colombia  
+❌ **Pareja sin corrección**: Las membresías de pareja no permiten corrección de fecha de inicio  
+❌ **Pareja sin anulación**: Los pagos de pareja no se pueden anular  
+❌ **Planes de pareja inmutables**: No se puede cambiar el tipo de un plan una vez que tiene membresías  
+❌ **Gratuitas sin congelación**: Las membresías de planes gratuitos no se pueden congelar ni corregir  
+❌ **Nueva anulación no sobrescribe**: Si un pago ya fue anulado, no se pueden cambiar el motivo, usuario o fecha  
+
+### Restricciones Técnicas
+❌ **Zona horaria fija**: Todas las fechas se calculan en `America/Bogota`; no se puede cambiar por usuario  
+❌ **Sin backup automático**: Las copias se programan externamente (proveedor)  
+❌ **Sin funcionamiento sin conexión**: El kiosco y el acceso manual requieren conexión al servidor  
+❌ **Apertura física simulada**: El kiosco no abre una puerta real; es un placeholder para integración futura  
+❌ **Redis no obligatorio**: Sin Redis, el caché es local (LocMemCache); múltiples workers no comparten límites  
+❌ **Admin sin restricciones**: Django Admin permite editar pagos y fechas fuera del flujo de API  
+❌ **Sin recuperación de contraseña**: No hay envío de email; solo administrador puede restablecer  
+❌ **Portal deshabilitado en V1**: `DJANGO_MEMBER_PORTAL_ENABLED=False` por defecto  
+❌ **No hay importación de Excel**: El histórico de bases debe importarse manualmente  
+
+### Restricciones de Acceso
+❌ **Staff no ve archivados**: Recepción solo ve miembros activos (excepto búsqueda explícita)  
+❌ **Staff no crea planes**: Solo administrador puede crear, editar o pausar planes  
+❌ **Staff no anula**: Solo administrador puede anular pagos  
+❌ **Staff no congela**: Solo administrador puede congelar membresías  
+❌ **Staff no ve admin panel**: Recepción no accede a Django Admin  
+❌ **Puerta sin staff**: Cuentas de kiosco no tienen `is_staff` ni permisos de recepción  
+❌ **Miembro no es staff**: Portal de miembros usa cuentas separadas sin `is_staff`  
+
+### Restricciones de Datos
+❌ **Documento 1–10 dígitos**: Sin letras ni caracteres especiales  
+❌ **Teléfono exactamente 10 dígitos**: Si se proporciona  
+❌ **Email formato válido**: Si se proporciona  
+❌ **Fecha nacimiento ≤ hoy**: No se acepta futuro  
+❌ **Plan duración ≥ 0**: Cero es válido (cortesía)  
+❌ **Plan precio ≥ 0**: Cero es válido (plan gratuito)  
+❌ **Sin historial de miembros eliminados**: Los archivos lógicos se conservan permanentemente  
+❌ **Sin edición de fecha de pago**: La fecha es histórica; no se puede cambiar tras registrar  
+
+### Restricciones de Producción
+❌ **Vite solo desarrollo**: Build estático (`npm run build`) en frontend; no es proxy en prod  
+❌ **Sin runserver en prod**: Requiere servidor WSGI (Gunicorn, uWSGI, etc.)  
+❌ **HTTPS obligatorio**: Las cookies de sesión requieren `Secure` en producción  
+❌ **Proxy inverso necesario**: Para exponer `/`, `/api/`, `/admin/` bajo mismo origen  
+❌ **Secretos en entorno**: `DJANGO_SECRET_KEY`, `DB_PASSWORD` fuera de código  
+❌ **Base separada en prod**: PostgreSQL privada, no SQLite  
+❌ **Migraciones sincronizadas**: No ejecutar varias instancias simultáneamente  
+❌ **Límites de tasa aproximados**: `LocMemCache` no garantiza exactitud; usar proxy para producción  
+
+---
+
+## Flujo Arquitectónico
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                        React/Vite Frontend                          │
+│                  (Vite 8.3.4 + React 18.3.1)                        │
+│    Dashboard | Kiosco | Portal | Staff | Admin | Door Account      │
+└──────────────────────┬──────────────────────────────────────────────┘
+                       │
+       ┌───────────────┴───────────────┐
+       │  HTTPS / Same Origin          │
+       │  Session + CSRF Protected     │
+       │                               │
+       ▼                               ▼
+┌─────────────────────────┐  ┌──────────────────────────┐
+│   Django REST API       │  │   Django Admin           │
+│   (DRF 3.16.x)          │  │   (Auth, Moderation)     │
+│                         │  │                          │
+│ • /api/members/         │  │ • Users (staff, admin)   │
+│ • /api/payments/        │  │ • Plans                  │
+│ • /api/plans/           │  │ • Members                │
+│ • /api/memberships/     │  │ • Payments               │
+│ • /api/access/          │  │ • Memberships            │
+│ • /api/dashboard/       │  │ • Access Logs            │
+│ • /api/auth/            │  │ • Audit Trail            │
+└──────────┬──────────────┘  └────────────┬─────────────┘
+           │                              │
+           └──────────────┬───────────────┘
+                          │
+         ┌────────────────┴─────────────────┐
+         │   Django ORM + Models            │
+         │   (Monolith Architecture)        │
+         │                                  │
+         │ • members (CC, CE, TI, PAS)      │
+         │ • plans (pareja, gratuitos)      │
+         │ • memberships (congeladas)       │
+         │ • payments (anulables)           │
+         │ • attendance (asistencia)        │
+         │ • access_logs (bitácora)         │
+         └────────────────┬─────────────────┘
+                          │
+         ┌────────────────┴──────────────────┐
+         │                                   │
+         ▼                                   ▼
+    PostgreSQL 18+              Redis 5–8 (Caché + Límites)
+    (Producción)                 (Sesiones, Rate Limiting)
+                                 
+         SQLite (Desarrollo)      LocMemCache (Dev, proceso único)
+```
+
+---
+
+## Capacidades vs. Restricciones: Matriz Rápida
+
+| Capacidad | Recepción | Administrador | Puerta | Miembro |
+|-----------|-----------|---------------|--------|---------|
+| Registrar miembro | ✅ | ✅ | ❌ | ❌ |
+| Registrar pago | ✅ | ✅ | ❌ | ❌ |
+| Crear plan | ❌ | ✅ | ❌ | ❌ |
+| Anular pago | ❌ | ✅ | ❌ | ❌ |
+| Congelar membresía | ❌ | ✅ | ❌ | ❌ |
+| Ver miembros archivados | ❌ | ✅* | ❌ | ❌ |
+| Check-in kiosco | ❌ | ❌ | ✅ | ❌ |
+| Ver portal | ❌ | ❌ | ❌ | ✅ |
+| Cambiar propia contraseña | ✅ | ✅ | ✅ | ✅ |
+| Acceder a Django Admin | ❌ | ✅ | ❌ | ❌ |
+
+**\* Requiere `include_archived=true` en API*
+
+---
+
+## Puesta en Marcha (Windows)
 
 Instala las dependencias y prepara Django desde la raíz:
 
@@ -68,22 +364,83 @@ npm install
 npm run dev
 ```
 
-- Dashboard React: http://localhost:5173/
-- Administración Django: http://127.0.0.1:8000/admin/
+- **Dashboard React**: http://localhost:5173/
+- **Administración Django**: http://127.0.0.1:8000/admin/
 
 Mantén ambas terminales abiertas. En la pantalla de login de React puedes elegir la pestaña **Staff / Recepción** o **Administrador** según el perfil del usuario.
 
-Si una persona de recepción olvida su contraseña, un administrador puede restablecerla desde Personal. Para una cuenta administradora, usa el contacto de soporte indicado en la pantalla de acceso; no hay recuperación automática por correo ni opción de recordar sesión.
+---
 
-### Personal de recepción
+## Gestión de Personal
 
-Entra como administrador y abre **Personal**. Allí puedes crear recepcionistas, editar sus datos, restablecer su contraseña y activar o desactivar su acceso. Para las dos cuentas iniciales, selecciona `recepcion1` y `recepcion2` y asigna una contraseña diferente a cada una; no se crean automáticamente ni se incluyen contraseñas predeterminadas. Las cuentas acceden desde la pestaña **Staff / Recepción** con los permisos operativos existentes.
+### Recepción (Staff)
+1. Entra como **Administrador**
+2. Ve a **Personal** → **Crear Recepcionista**
+3. Asigna usuario único y contraseña única
+4. La cuenta accede desde la pestaña **Staff / Recepción**
 
-En **Personal → Mi cuenta de administrador**, cada administrador puede editar su propio usuario, nombres, apellidos y correo. También puede cambiar su contraseña introduciendo la actual. El cambio mantiene la sesión actual e invalida las demás sesiones; los cambios de nombre se reflejan inmediatamente en el saludo.
+Si olvida su contraseña:
+- Administrador va a **Personal** → **Recepcionistas** → selecciona → **Restablecer Contraseña**
 
-La contraseña se valida con las reglas de Django y no se devuelve en las respuestas. Al cambiarla o desactivar la cuenta, sus sesiones dejan de estar autorizadas; desactivar no elimina el historial de pagos. También se pueden administrar los usuarios desde **Autenticación y autorización → Usuarios** en Django Admin: para recepción, activa «Es staff» y no actives «Es superusuario» ni concedas permisos administrativos adicionales. El administrador Django conserva sus capacidades generales de gestión de usuarios.
+### Administrador
+En **Personal → Mi cuenta de administrador**, cada admin:
+- ✏️ Edita nombres, apellidos, correo (solo los propios datos)
+- 🔑 Cambia contraseña (requiere la actual)
+- 🔒 El cambio mantiene la sesión actual e invalida las otras
 
-En **Personal → Cuentas de puerta**, el administrador puede crear cuentas para el kiosco, consultar o cambiar su usuario, restablecer su contraseña y activar o desactivar el acceso. Las cuentas no se eliminan por la API; cambiar la contraseña o desactivarlas invalida sus sesiones. El botón de visibilidad muestra únicamente la nueva contraseña mientras se escribe, nunca la contraseña anterior, que no puede recuperarse.
+No hay recuperación automática; contacta al equipo de soporte si está bloqueado.
+
+### Cuentas de Puerta (Kiosco)
+En **Personal → Cuentas de Puerta**:
+- ✏️ Crear cuenta para el dispositivo
+- 🔑 Consultar o restablecer contraseña
+- 🔒 Activar/desactivar acceso
+- ❌ No se eliminan; solo se desactivan
+
+Crear cuenta de puerta también desde CLI:
+
+```powershell
+cd backend
+..\.venv\Scripts\python manage.py crear_usuario_puerta
+```
+
+---
+
+## Kiosco de Acceso (`/acceso`)
+
+### Setup Inicial
+```powershell
+cd backend
+..\.venv\Scripts\python manage.py crear_usuario_puerta
+```
+
+### Flujo de Uso
+1. Abre http://[server]/acceso en el equipo de entrada
+2. Inicia sesión con la cuenta de puerta
+3. Miembro digita su cédula (1–10 dígitos)
+4. Sistema verifica vigencia y muestra:
+   - 🟢 **Verde**: Vigente, más de 3 días restantes → Permitido
+   - 🟠 **Naranja**: Vigente, 1–3 días restantes → Permitido (alerta)
+   - 🔴 **Rojo**: Vence hoy, vencido, archivado o documento inválido → Denegado
+
+### Mantenimiento
+Purgar bitácora cada 12 meses:
+```powershell
+cd backend
+..\.venv\Scripts\python manage.py purgar_bitacora_acceso
+```
+
+### Ingreso Manual (Recepción/Admin)
+En **Ingresos y Bitácora** (dentro del panel):
+- Buscar miembro no archivado
+- Registrar ingreso sin crear pago
+- Auditoría automática: usuario, fecha, hora
+
+---
+
+## Portal de Miembros (Futuro - V2)
+
+## Base de Datos
 
 ## Kiosco de acceso
 
@@ -99,23 +456,32 @@ Abre `/acceso` en el equipo de la entrada, activa el dispositivo con esa cuenta 
 
 En **Ingresos y bitácora**, recepción y administración pueden buscar un miembro y registrar su ingreso manual en línea. Se aplican las mismas reglas de vigencia que en el kiosco; no se abre la puerta, no se crean pagos ni se modifican membresías. Cada intento queda auditado con el usuario responsable, y los reingresos no duplican la asistencia diaria. La pantalla muestra el día actual y permite consultar otra fecha; recepción no ve registros asociados a miembros archivados. Ejecuta `migrate` al actualizar para incorporar los campos de auditoría. Si el servidor o la base de datos no están disponibles, esta función no opera fuera de línea.
 
-## Portal de miembros
+El portal no forma parte de **V1**. Está deshabilitado por defecto (`DJANGO_MEMBER_PORTAL_ENABLED=False`).
 
-El portal no forma parte de V1. Está deshabilitado por defecto: la pestaña muestra un aviso y se bloquean el inicio de sesión, las sesiones existentes y el endpoint. Para pruebas aisladas puede habilitarse con `DJANGO_MEMBER_PORTAL_ENABLED=True`. No habilites el portal en producción ni ejecutes el comando siguiente con datos reales para V1.
-
-En un entorno de pruebas con el portal habilitado, los miembros pueden iniciar sesión seleccionando **Miembro**. Prepara las cuentas ejecutando desde `backend`:
+**Para pruebas aisladas en un entorno de desarrollo**, puede habilitarse así:
 
 ```powershell
+# En .env o en el servidor
+DJANGO_MEMBER_PORTAL_ENABLED=True
+```
+
+Crear credenciales de miembros (usuario = documento, contraseña = documento):
+```powershell
+cd backend
 ..\.venv\Scripts\python manage.py crear_credenciales_miembros
 ```
 
-El comando vincula cada miembro con un usuario activo usando el número de identificación como usuario y contraseña. Es idempotente y actualiza la contraseña de las cuentas de miembro vinculadas; no toma control de cuentas staff, administradoras o de puerta. **Estas credenciales son únicamente para pruebas y deben reemplazarse antes de usar datos reales.** Una cuenta archivada no puede iniciar sesión. El portal muestra el plan vigente y días restantes, un calendario mensual de asistencia, el porcentaje del mes actual y la racha de asistencias. Los domingos se marcan como cerrados; los lunes festivos siguen siendo días operativos. La racha cuenta días operativos consecutivos con asistencia y se activa desde tres días.
+Capacidades del portal:
+- 👤 Iniciar sesión con documento + contraseña
+- 📅 Calendario de asistencia mensual
+- 📊 Porcentaje de asistencia (mes actual)
+- 🔥 Racha de días consecutivos con asistencia (mín. 3 días)
+- 💳 Historial de pagos (solo lectura)
+- ⏰ Alertas: "vence hoy", "vence mañana", "vence en 2/3 días"
 
-El histórico de pagos del portal es de solo lectura y muestra fecha, valor, método y referencia de pagos no anulados. Si la última membresía está vencida o vence dentro de los próximos 3 días, el portal muestra una alerta: «vence hoy», «vence mañana» o «vence dentro de 2/3 días», indicando que debe renovarse en recepción. El endpoint privado es `GET /api/member/portal/`; las cuentas de miembro no pueden consultar los endpoints operativos de recepción ni modificar pagos, miembros o membresías.
+**⚠️ IMPORTANTE**: Las credenciales generadas solo son para pruebas. No usar en producción.
 
-Para una cuenta individual también se puede crear o seleccionar un usuario en **Django Admin → Usuarios**, sin otorgarle `is_staff` ni `is_superuser`, y después vincularlo desde **Django Admin → Members**. Cada usuario debe vincularse a un solo miembro.
-
-## PostgreSQL
+---
 
 El desarrollo local usa SQLite por defecto. Para preparar PostgreSQL 18 local:
 
@@ -139,8 +505,6 @@ Push-Location backend
 `migrate` crea las tablas, pero no copia los datos de SQLite ni importa el Excel. La migración de pagos exige como máximo un pago por membresía y aborta con los identificadores afectados si encuentra pagos duplicados; corrige esos datos antes de reintentarla. No cambia ni fusiona registros automáticamente. No cambies la base de uso diario hasta tener respaldos y reconciliar los registros importados. En producción, configura HTTPS, cookies seguras, `DB_SSLMODE=verify-full` y `DB_SSLROOTCERT` con el certificado raíz de PostgreSQL.
 
 La importación histórica desde Excel aún está pendiente. El archivo debe revisarse primero para definir la relación entre miembros, planes, pagos y periodos, resolver documentos duplicados y cuadrar los totales antes de cargar datos reales.
-
-## Preparación para producción V1
 
 El código incluye controles de roles, auditoría de anulaciones y soporte para caché Redis, pero su presencia no acredita que estén configurados ni verificados en producción. El portal de miembros permanece fuera de V1.
 
@@ -243,11 +607,180 @@ El sistema evalúa dinámicamente la vigencia en la zona horaria colombiana (`Am
 
 Los miembros archivados no aparecen en los flujos operativos ni en las métricas. El administrador puede incluirlos en el directorio con `include_archived=true` y restaurarlos.
 
-## Pruebas
+---
 
+## Testing
+
+### Backend (Python/Django)
+
+Ejecutar todas las pruebas:
 ```powershell
 cd backend
 ..\.venv\Scripts\python manage.py test
 ```
 
-El build del frontend se valida con `npm run build` desde `frontend/`.
+Pruebas específicas de una app:
+```powershell
+..\.venv\Scripts\python manage.py test apps.members
+..\.venv\Scripts\python manage.py test apps.billing
+..\.venv\Scripts\python manage.py test apps.access
+..\.venv\Scripts\python manage.py test apps.dashboard
+```
+
+Cobertura de código:
+```powershell
+..\.venv\Scripts\pip install coverage
+..\.venv\Scripts\coverage run --source='apps' manage.py test
+..\.venv\Scripts\coverage report
+```
+
+### Frontend (React/Vite)
+
+Validar build:
+```powershell
+cd frontend
+npm ci
+npm run build
+```
+
+Verificar que el bundle es óptimo:
+```powershell
+npm run preview
+```
+
+### Integración Manual
+
+1. **Registrar miembro y pago**
+   - Dashboard → Registrar Pago
+   - Buscar/crear miembro
+   - Seleccionar plan y método de pago
+   - Verificar creación de membresía
+
+2. **Verificar kiosco**
+   - Acceder a `/acceso` con cuenta de puerta
+   - Ingresar documento del miembro
+   - Verificar respuesta de color (verde, naranja, rojo)
+   - Revisar bitácora
+
+3. **Prueba de roles**
+   - Recepción: registrar miembro, renovar, ver dashboard limitado
+   - Admin: crear planes, anular pago, congelar membresía, acceder a admin
+   - Puerta: solo check-in, sin acceso a otras funciones
+
+4. **Validaciones de datos**
+   - Documento único (intentar registrar duplicate)
+   - Teléfono 10 dígitos
+   - Email válido
+   - Fecha de nacimiento ≤ hoy
+
+---
+
+## Preparación para Producción V1
+
+### Checklist Previo al Despliegue
+
+#### Infraestructura
+- [ ] Proveedor elegido (Render, Heroku, servidor Linux, etc.)
+- [ ] Dominio y HTTPS configurado
+- [ ] PostgreSQL 18+ privado (TLS verify-full)
+- [ ] Redis privado compartido (opcional pero recomendado)
+- [ ] Proxy inverso (nginx, Cloudflare, etc.)
+- [ ] Secretos en gestor de entorno (no en Git)
+
+#### Código y Configuración
+- [ ] `DJANGO_DEBUG=False` en producción
+- [ ] `DJANGO_SECRET_KEY` generada aleatoriamente
+- [ ] `DJANGO_ALLOWED_HOSTS` configurado con dominio real
+- [ ] `DJANGO_CSRF_TRUSTED_ORIGINS` con origen HTTPS
+- [ ] `DJANGO_BEHIND_HTTPS_PROXY=True` si es necesario
+- [ ] `DB_SSLMODE=verify-full` y certificado raíz configurado
+- [ ] `DJANGO_MEMBER_PORTAL_ENABLED=False` para V1
+- [ ] `collectstatic` ejecutado y archivos servidos por proxy
+- [ ] Servidor WSGI (Gunicorn, uWSGI) en lugar de `runserver`
+
+#### Base de Datos
+- [ ] Respaldo de SQLite (si aplica)
+- [ ] Duplicados de pago/membresía revisados y corregidos
+- [ ] `manage.py migrate` ejecutado exitosamente
+- [ ] `manage.py check --deploy` sin advertencias críticas
+- [ ] Miembros, planes y pagos reconciliados
+- [ ] Importación de Excel definida e implementada (si es necesaria)
+
+#### Seguridad
+- [ ] Django Admin: acceso restringido por IP/proxy
+- [ ] Permisos de usuarios: recepción sin `is_superuser`, puerta sin `is_staff`
+- [ ] Rate limiting: implementado en proxy + Django
+- [ ] HTTPS: certificado válido, HSTS habilitado
+- [ ] Cookies: `SECURE=True`, `HTTPONLY=True`, `SAMESITE=Lax`
+- [ ] Headers de seguridad: `X-Content-Type-Options`, `X-Frame-Options`
+
+#### Monitoreo y Mantenimiento
+- [ ] Alertas configuradas (errores, BD, Redis)
+- [ ] Copias de seguridad: automatizadas y probadas
+- [ ] Rotación de secretos: plan definido
+- [ ] Bitácora de acceso: purga programada cada 12 meses
+- [ ] Logs: centralizados, retención >= 30 días
+- [ ] Métricas: ingresos, membresías, usuarios activos
+
+#### Cumplimiento Legal
+- [ ] Privacidad: consentimiento Habeas Data (Ley 1581 de 2012)
+- [ ] Retención: política de datos definida
+- [ ] Auditoría: permisos y anulaciones registradas
+- [ ] Acceso: controles de rol implementados
+
+#### Testing en Producción
+- [ ] Crear cuenta de prueba (recepción + admin + puerta)
+- [ ] Registrar miembro y pago
+- [ ] Verificar renovación y congelación
+- [ ] Anular pago y verificar exclusión de ingresos
+- [ ] Acceso kiosco: documento válido, inválido, vencido
+- [ ] Dashboard: métricas, ingresos, estados
+
+---
+
+## Desarrollo Futuro (V2+)
+
+### Portal de Miembros
+- Consulta de plan vigente y días restantes
+- Calendario de asistencia mensual
+- Racha de asistencia
+- Alertas de renovación
+
+### Mejoras Planeadas
+- Importación de histórico desde Excel
+- Integración de pago online (integración con proveedores)
+- Apertura física de puertas (integración con cerraduras)
+- Reportes avanzados (ingresos por período, por plan, retención)
+- Sistema de notificaciones (WhatsApp, email)
+- API móvil (app de miembro, app de staff)
+
+---
+
+## Contribución
+
+Para cambios significativos:
+1. Crear rama desde `main`: `git checkout -b feature/tu-feature`
+2. Seguir el modelo de ADR para decisiones arquitectónicas
+3. Escribir tests para nuevas funcionalidades
+4. Actualizar este README si aplica
+5. Crear pull request
+
+---
+
+## Licencia
+
+[Especificar licencia aquí si aplica]
+
+---
+
+## Contacto y Soporte
+
+Para preguntas, reportar bugs o solicitar características:
+- 📧 Contacto: [especificar email/canal]
+- 📋 Issues: Crear en el repositorio con contexto
+- 🔗 Documentación: [docs/adr/](docs/adr/README.md)
+
+---
+
+**Última actualización**: 2026-12-07  
+**Versión**: 1.0.0 (V1)
